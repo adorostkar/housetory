@@ -109,6 +109,11 @@ export interface ReviewSuggestion {
   item_id: UUID | null;
   secondary_item_id: UUID | null;
   category_id: UUID | null;
+  /**
+   * The existing category a waiting proposal would use if applied now. A proposal made
+   * by name gets one as soon as a category with that name exists.
+   */
+  resolved_category_id?: UUID | null;
   before: Record<string, unknown>;
   after: Record<string, unknown>;
   evidence: Record<string, unknown>;

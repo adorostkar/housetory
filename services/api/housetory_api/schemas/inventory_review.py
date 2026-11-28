@@ -158,6 +158,9 @@ class ReviewSuggestionOut(BaseModel):
     item_id: uuid.UUID | None = None
     secondary_item_id: uuid.UUID | None = None
     category_id: uuid.UUID | None = None
+    # The existing category a waiting proposal would use if applied now. A proposal
+    # made by name gets one as soon as a category with that name exists.
+    resolved_category_id: uuid.UUID | None = None
     before: dict[str, Any] = Field(default_factory=dict)
     after: dict[str, Any] = Field(default_factory=dict)
     evidence: dict[str, Any] = Field(default_factory=dict)
