@@ -859,7 +859,9 @@ export function InventoryReview({
         ? [{
             label: "Category",
             before: suggestion.action_kind === "advisory" ? undefined : beforeCategory ?? "none",
-            value: `${categoryName}${suggestion.after.category_is_new === true ? " (new)" : ""}`,
+            // A category that was created since the proposal is not new any more.
+            value: `${categoryName}${suggestion.after.category_is_new === true
+              && !suggestion.resolved_category_id ? " (new)" : ""}`,
           }]
         : []),
       // What the person entered instead of the proposal. The row applies this.
@@ -1012,12 +1014,15 @@ export function InventoryReview({
     return names.length ? names.join(" / ") : null;
   };
   // Waiting proposals that lead to the same category are shown together. An existing
-  // category is known by its id, a category that does not exist yet by its name. A row
-  // with an edit of your own goes with the category it would really get.
+  // category is known by its id, a category that does not exist yet by its name. A
+  // proposal made by name belongs to the category it would get on apply, which the
+  // server names once that category exists. A row with an edit of your own goes with
+  // the category it would really get.
   const suggestionEntries = groupBySharedCategory(suggestions, (suggestion) => {
     if (suggestion.status !== "pending") return null;
     const proposedName = stringField(suggestion.after, "category_name");
-    const proposedId = suggestion.category_id ?? stringField(suggestion.after, "category_id");
+    const proposedId = suggestion.resolved_category_id
+      ?? suggestion.category_id ?? stringField(suggestion.after, "category_id");
     if (suggestion.action_kind === "apply_category") {
       const edited = editDraftFor(suggestion)?.categoryId;
       const id = edited ?? proposedId;
@@ -1560,8 +1565,7 @@ export function InventoryReview({
                         <div className="min-w-0">
                           <h3 className="break-words text-sm font-medium">
                             {entry.category}
-                            {entry.suggestions.some((suggestion) => suggestion.after.category_is_new === true)
-                              ? " (new)" : ""}
+                            {entry.key === newCategoryKey(entry.category) ? " (new)" : ""}
                           </h3>
                           <p className="text-2xs text-muted-foreground">
                             {entry.suggestions.length} related items would share this category.

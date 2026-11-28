@@ -6,7 +6,7 @@ import re
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ...models import (
@@ -53,6 +53,45 @@ def _clean_taxonomy_name(value: Any, limit: int) -> str | None:
     if not cleaned or len(cleaned) > limit:
         return None
     return cleaned
+
+
+def root_category_named(household_id: uuid.UUID, name: Any):
+    """The existing category that a proposed name stands for, as a statement.
+
+    A proposal for a category that did not exist carries only its name. Apply gives the
+    item the root category with that name when one exists by then, for example because
+    an earlier proposal for it was approved. The list order, the scope context and
+    ``resolved_category_id`` use this same lookup, so proposals that apply to one
+    category are also shown as one group. ``name`` is a text or a column expression.
+    """
+    return (
+        select(Category)
+        .where(
+            Category.household_id == household_id,
+            Category.parent_id.is_(None),
+            func.lower(Category.name) == func.lower(name),
+        )
+        .order_by(Category.id)
+        .limit(1)
+    )
+
+
+def resolved_category_id(db: Session, suggestion: InventoryReviewSuggestion) -> uuid.UUID | None:
+    """The existing category a waiting proposal would give its item if applied now."""
+    if suggestion.status != "pending" or suggestion.type not in {"category", "organisation"}:
+        return None
+    after = suggestion.after_json or {}
+    if after.get("category_id"):
+        try:
+            return uuid.UUID(str(after["category_id"]))
+        except ValueError:
+            return None
+    name = _clean_taxonomy_name(after.get("category_name"), 80)
+    if name is None:
+        return None
+    return db.scalar(
+        root_category_named(suggestion.household_id, name).with_only_columns(Category.id)
+    )
 
 
 def _owned_tags(db: Session, household_id: uuid.UUID, tag_ids: list[uuid.UUID]) -> list[Tag] | None:
@@ -147,6 +186,7 @@ def serialize_suggestion(db: Session, suggestion: InventoryReviewSuggestion) -> 
         item_id=suggestion.item_id,
         secondary_item_id=suggestion.secondary_item_id,
         category_id=suggestion.category_id,
+        resolved_category_id=resolved_category_id(db, suggestion),
         before=suggestion.before_json or {},
         after=suggestion.after_json or {},
         evidence={

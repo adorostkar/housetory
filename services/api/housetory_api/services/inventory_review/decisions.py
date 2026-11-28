@@ -31,6 +31,7 @@ from .suggestion_out import (
     _organisation_undo_blocker,
     _owned_tags,
     _uuid_list,
+    root_category_named,
     serialize_suggestion,
 )
 
@@ -197,16 +198,7 @@ def accept_suggestion(
                         db, suggestion, "unsupported", "The proposed category is unavailable."
                     )
             else:
-                category = db.scalar(
-                    select(Category)
-                    .where(
-                        Category.household_id == household_id,
-                        Category.parent_id.is_(None),
-                        func.lower(Category.name) == category_name.lower(),
-                    )
-                    .order_by(Category.id)
-                    .limit(1)
-                )
+                category = db.scalar(root_category_named(household_id, category_name))
                 create_category = category is None
             if category is not None and category.id == item.category_id:
                 category = None

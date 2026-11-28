@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from ...api.errors import ApiError
 from ...domain import ActivityAction, AiTask
 from ...models import (
+    Category,
     InventoryReviewRun,
     InventoryReviewSuggestion,
     Item,
@@ -56,7 +57,7 @@ from .scope import (
     _Scope,
 )
 from .scope import _scope_conditions as _scope_conditions
-from .suggestion_out import serialize_suggestion
+from .suggestion_out import root_category_named, serialize_suggestion
 
 
 def _request_fingerprint(payload: ReviewRunRequest) -> str:
@@ -502,20 +503,27 @@ def list_suggestions(
     # Waiting proposals for the same category are listed together, at the place of the
     # best one. Every other row is a group of its own and keeps its place. An existing
     # category is known by its id, because two categories can have the same name; a kept
-    # "Edit first" choice counts instead of the proposal. A category that does not exist
-    # yet is known by its name.
+    # "Edit first" choice counts instead of the proposal. A proposal made by name belongs
+    # to the category Apply would use: the root category with that name once it exists.
+    # Only a category that does not exist yet is known by its name.
     after = InventoryReviewSuggestion.after_json
     kept_edit = InventoryReviewSuggestion.evidence_json["review_draft"]["category_id"].as_string()
+    proposed_name = func.regexp_replace(
+        func.trim(after["category_name"].as_string()), r"\s+", " ", "g"
+    )
     existing_category = case(
         (
             InventoryReviewSuggestion.type == "category",
             func.coalesce(func.nullif(kept_edit, ""), after["category_id"].as_string()),
         ),
-        else_=after["category_id"].as_string(),
+        else_=func.coalesce(
+            func.nullif(after["category_id"].as_string(), ""),
+            root_category_named(household_id, proposed_name)
+            .with_only_columns(cast(Category.id, String))
+            .scalar_subquery(),
+        ),
     )
-    new_category = func.lower(
-        func.regexp_replace(func.trim(after["category_name"].as_string()), r"\s+", " ", "g")
-    )
+    new_category = func.lower(proposed_name)
     shared_category = func.coalesce(
         literal("id:").concat(func.nullif(existing_category, "")),
         literal("new:").concat(func.nullif(new_category, "")),

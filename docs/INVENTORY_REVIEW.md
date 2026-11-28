@@ -169,6 +169,11 @@ category that only repeats one item name is avoided.
   that the context points at is always one the answer may use. An existing category
   is known by its id, because two categories under different parents can have the
   same name. A category that does not exist yet is known by its name.
+- **A proposed category that exists by now.** A proposal for a new category carries
+  only its name. When one proposal of a group is applied, the category is created.
+  The other proposals then belong to that category: Apply uses the top-level category
+  with that name, and the queue order, the group on the page and the context of later
+  batches use the same lookup. Each suggestion reports it as `resolved_category_id`.
 - **Scheduled review is unchanged.** The consent for scheduled AI covers the reviewed
   items and the household category and tag lists. A scheduled request sends no scope
   context: no proposed category names, no counts and no names of other items. Giving

@@ -1292,6 +1292,39 @@ describe("ReviewPage", () => {
     );
   });
 
+  it("keeps a proposal made by name with proposals for the category once it exists", () => {
+    // The stove was proposed for a new category. An approval created it since, and the
+    // pillows proposal carries its id. Both apply to the one category.
+    const stove: ReviewSuggestion = {
+      ...organisationSuggestion,
+      id: "stove",
+      title: "Categorise Camp stove",
+      resolved_category_id: "camping-hiking",
+      after: { category_id: null, category_name: "Camping & Hiking", category_is_new: true, tags: [] },
+      fingerprint: "fingerprint-stove",
+    };
+    const pillows: ReviewSuggestion = {
+      ...organisationSuggestion,
+      id: "pillows",
+      title: "Categorise Camp pillows",
+      category_id: "camping-hiking",
+      resolved_category_id: "camping-hiking",
+      after: { category_id: "camping-hiking", category_name: "Camping & Hiking", category_is_new: false, tags: [] },
+      fingerprint: "fingerprint-pillows",
+    };
+    suggestions = [stove, duplicateSuggestion, pillows];
+    renderPage();
+    const group = screen.getByRole("region", { name: "Camping & Hiking group" });
+    expect(within(group).getAllByRole("article").map((row) => row.getAttribute("aria-label"))).toEqual([
+      "Categorise Camp stove",
+      "Categorise Camp pillows",
+    ]);
+    expect(within(group).getByRole("button", { name: "Apply group (2)" })).toBeEnabled();
+    // The category exists, so neither the group nor the stove row calls it new.
+    expect(within(group).getByRole("heading", { name: "Camping & Hiking" })).toBeVisible();
+    expect(within(group).queryByText(/\(new\)/)).toBeNull();
+  });
+
   it("shows failed AI coverage plainly and keeps provider diagnostics expandable", async () => {
     summary.last_run = reviewRun({
       status: "partial",

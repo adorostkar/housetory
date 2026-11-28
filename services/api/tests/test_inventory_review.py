@@ -2097,6 +2097,94 @@ def test_ai_context_stays_inside_the_selected_scope(owner_client, configured_ai,
             assert outsider not in prompt
 
 
+def test_proposals_stay_together_when_an_approval_between_batches_creates_their_category(
+    owner_client, configured_ai, monkeypatch
+):
+    from housetory_api.services import ai
+
+    client = owner_client
+    # Tent and stove are in the first batch of 40. The pillows are alone in the second.
+    seed_named_items(
+        client,
+        [
+            "Family tent",
+            "Camp stove",
+            "Spare lamp",
+            "Spare lamp",
+            *[f"Batch object {index:04}" for index in range(36)],
+            "Camp pillows",
+        ],
+    )
+    contexts = []
+
+    def complete(_system, prompt, **_kwargs):
+        context = inventory_context(prompt)
+        contexts.append(context)
+        offered = [entry["id"] for entry in context.get("categories", []) if entry["id"]]
+        proposed = {"category": {"name": "Camping & Hiking"}, "confidence": "high"}
+        answers = {
+            "Family tent": proposed,
+            "Camp stove": proposed,
+            # The category exists by then, so the model reuses its id.
+            "Camp pillows": {"category": {"id": offered[0]} if offered else {"name": "Bedding"}},
+        }
+        return {
+            "suggestions": [
+                {
+                    "index": record["index"],
+                    **answers.get(record["name"], {"no_category_reason": "Not stated."}),
+                }
+                for record in sent_items(prompt)
+            ]
+        }
+
+    monkeypatch.setattr(ai, "complete_json", complete)
+    run = run_review(client, include_ai=True).json()
+    assert run["remaining_item_count"] == 1
+    tent = next(
+        row for row in organisation_suggestions(client) if row["item"]["name"] == "Family tent"
+    )
+    assert tent["resolved_category_id"] is None
+    # The person approves the tent by itself before the review goes on.
+    accepted = client.post(f"/api/v1/inventory-review/suggestions/{tent['id']}/accept", json={})
+    assert accepted.json()["status"] == "applied"
+    category_id = item_state(client, tent["item_id"])["category"]["id"]
+
+    run = advance_review(client, run)
+    assert run["status"] == "completed"
+    # The stove proposal still names the category; the context counts it with the tent.
+    assert contexts[1]["categories"] == [
+        {
+            "name": "Camping & Hiking",
+            "id": category_id,
+            "item_count": 2,
+            "examples": ["Camp stove", "Family tent"],
+        }
+    ]
+    pending = suggestions(client)["items"]
+    # The stove proposal carries a name and the pillows proposal an id. Both apply to the
+    # one category, so they are listed together, ahead of the duplicate finding.
+    assert [
+        (row["type"], row["item"]["name"], row["after"].get("category_id")) for row in pending
+    ] == [
+        ("organisation", "Camp stove", None),
+        ("organisation", "Camp pillows", category_id),
+        ("possible_duplicate", "Spare lamp", None),
+    ]
+    assert [row["resolved_category_id"] for row in pending] == [category_id, category_id, None]
+
+    group = client.post(
+        "/api/v1/inventory-review/suggestions/bulk-accept",
+        json={"suggestion_ids": [row["id"] for row in pending[:2]]},
+    )
+    assert group.json()["applied_count"] == 2
+    assert {
+        item_state(client, row["item_id"])["category"]["id"] for row in pending[:2]
+    } == {category_id}
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Category)) == 1
+
+
 def test_proposals_for_two_categories_with_one_name_are_not_listed_as_one_group(
     owner_client, configured_ai, monkeypatch
 ):

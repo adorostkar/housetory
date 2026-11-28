@@ -12,6 +12,7 @@ it comes from outside the selected scope.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections import Counter
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from ...models import Category, InventoryReviewSuggestion, Item
 from .scope import _normalized
+from .suggestion_out import root_category_named
 
 MAX_CONTEXT_CATEGORIES = 40
 MAX_CONTEXT_EXAMPLES = 3
@@ -69,6 +71,17 @@ def scope_usage(
         rows = [(item.id, item.name, item.category_id) for item in items]
     in_scope = {item_id for item_id, _name, _category_id in rows}
     proposals: list[tuple[uuid.UUID, str, uuid.UUID | None]] = []
+    by_name: dict[str, uuid.UUID | None] = {}
+
+    def existing(label: str) -> uuid.UUID | None:
+        # A category proposed by name may exist by now, because an earlier proposal for
+        # it was approved. Then it is that category, as it is for Apply.
+        if label not in by_name:
+            by_name[label] = db.scalar(
+                root_category_named(household_id, label).with_only_columns(Category.id)
+            )
+        return by_name[label]
+
     for item_id, after in db.execute(
         select(InventoryReviewSuggestion.item_id, InventoryReviewSuggestion.after_json)
         .where(
@@ -82,11 +95,16 @@ def scope_usage(
         label = (after or {}).get("category_name")
         if item_id not in in_scope or not isinstance(label, str) or not _normalized(label):
             continue
+        label = re.sub(r"\s+", " ", label).strip()
         try:
-            category_id = uuid.UUID(str(after["category_id"])) if after.get("category_id") else None
+            category_id = (
+                uuid.UUID(str(after["category_id"]))
+                if after.get("category_id")
+                else existing(label)
+            )
         except ValueError:
             continue
-        proposals.append((item_id, label.strip(), category_id))
+        proposals.append((item_id, label, category_id))
     return ScopeUsage(items=rows, proposals=proposals)
 
 
