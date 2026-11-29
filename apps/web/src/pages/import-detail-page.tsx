@@ -33,7 +33,7 @@ import { PageLayout, PageSkeleton } from "@/components/page-layout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { api, getApiErrorMessage } from "@/lib/api";
+import { api, ApiError, getApiErrorMessage } from "@/lib/api";
 import { useAssistantDocuments } from "@/lib/assistant-documents";
 import {
   IMPORT_SOURCE_LABELS,
@@ -240,6 +240,14 @@ export function ImportDetailPage({
   // Messages from the last attempt to accept a row. They sit beside their fields.
   const [errors, setErrors] = React.useState<Record<string, ImportEntryErrors>>({});
   const [pendingIds, setPendingIds] = React.useState<ReadonlySet<string>>(new Set());
+  // True while the product picture is being replaced or removed. Nothing is added
+  // meanwhile: the user has not seen the picture the item would get.
+  const [pictureBusy, setPictureBusy] = React.useState(false);
+  const pictureBusyRef = React.useRef(false);
+  const changePictureBusy = React.useCallback((busy: boolean) => {
+    pictureBusyRef.current = busy;
+    setPictureBusy(busy);
+  }, []);
   // The finding that is pointed at, from its row or from its pin on the photo.
   const [activeFinding, setActiveFinding] = React.useState<string | null>(null);
   // Corrections of waiting rows are kept on the server by themselves. These hold what
@@ -651,8 +659,18 @@ export function ImportDetailPage({
       if (ids.some((id) => adoptingRows.current.has(id))) {
         throw new Error("A row was changed on another device. Look at it and try again.");
       }
+      if (pictureBusyRef.current) {
+        throw new Error("The product picture is still being changed. Try again in a moment.");
+      }
+      const shown = batchQuery.data?.metadata;
       return api.post<ImportApplyResult>(`/imports/${batchId}/apply`, {
         entries: ids.map((id) => payloadFor(id, forced)),
+        // For an import from a link: the picture this page shows. The server adds the
+        // item only if that is still the picture, so one changed in another tab is
+        // never saved unseen.
+        ...(typeof shown?.product_url === "string"
+          ? { product_picture_version: (shown.product_picture as { version?: string } | undefined)?.version ?? null }
+          : {}),
       });
     },
     onMutate: ({ ids }) => {
@@ -714,7 +732,13 @@ export function ImportDetailPage({
       if (result.failed) toast.warning(parts.join(" · "));
       else toast.success(parts.join(" · ") || "Nothing new to add. These rows were already saved.");
     },
-    onError: (error) => toast.error(getApiErrorMessage(error)),
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error));
+      // The picture was changed elsewhere: show the one the import has now.
+      if (error instanceof ApiError && error.code === "product_picture_changed") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.importBatch(batchId) });
+      }
+    },
   });
 
   const restore = useMutation({
@@ -734,7 +758,7 @@ export function ImportDetailPage({
   // Checks the rows before anything is sent. A row with a problem is not sent; its
   // message is shown beside the field, and the row stays selected.
   const accept = (ids: string[]) => {
-    if (apply.isPending) return;
+    if (apply.isPending || pictureBusy) return;
     const hierarchy = batch?.metadata.hierarchy === true;
     const found: Record<string, ImportEntryErrors> = {};
     const valid: string[] = [];
@@ -905,7 +929,7 @@ export function ImportDetailPage({
         <Button
           size={size}
           className={size === "lg" ? "min-h-11 shadow-lift" : "min-h-11 lg:min-h-9"}
-          disabled={apply.isPending || acceptEnhancement.isPending || addIds.length === 0}
+          disabled={apply.isPending || pictureBusy || acceptEnhancement.isPending || addIds.length === 0}
           onClick={() => accept(addIds)}
         >
           {apply.isPending ? <Spinner /> : <Check />}
@@ -919,7 +943,7 @@ export function ImportDetailPage({
           size={size}
           variant={addIds.length > 0 ? "outline" : "default"}
           className={size === "lg" ? "min-h-11 shadow-lift" : "min-h-11 lg:min-h-9"}
-          disabled={apply.isPending || acceptEnhancement.isPending}
+          disabled={apply.isPending || pictureBusy || acceptEnhancement.isPending}
           onClick={() => accept(updateIds)}
         >
           {apply.isPending ? <Spinner /> : <Check />}
@@ -1133,6 +1157,8 @@ export function ImportDetailPage({
         <ImportProductPicture
           batch={batch}
           canWrite={canWrite}
+          locked={apply.isPending}
+          onBusyChange={changePictureBusy}
           onChange={(next) => queryClient.setQueryData(queryKeys.importBatch(batchId), next)}
         />
       )}
@@ -1357,7 +1383,7 @@ export function ImportDetailPage({
                   rooms={scopedRooms}
                   locations={locations}
                   categories={categories}
-                  disabled={apply.isPending || restore.isPending}
+                  disabled={apply.isPending || restore.isPending || pictureBusy}
                   errors={errors[entry.id]}
                   pending={busyIds.has(entry.id)}
                   onProposedChange={(proposed) => {

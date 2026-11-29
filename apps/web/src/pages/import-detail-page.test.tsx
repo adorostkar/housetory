@@ -227,6 +227,86 @@ describe("ImportDetailPage review", () => {
     expect(block).toHaveTextContent("The picture you gave.");
   });
 
+  it("adds nothing while the picture is being changed, and changes no picture while the item is added", async () => {
+    signedIn = true;
+    const link = { product_url: "https://shop.example/p/1" };
+    server = batchOf([entry("e1", "Ladder")], {
+      metadata: { ...link, product_picture: { origin: "link", source_name: "shop.example", version: "v1" } },
+    });
+    // The upload and the approval are held open, as on a slow connection.
+    let finishUpload = () => undefined as void;
+    vi.mocked(api.postForm).mockImplementation(() => new Promise((resolve) => {
+      finishUpload = () => {
+        server = { ...server, metadata: { ...link, product_picture: { origin: "upload", version: "v2" } } };
+        resolve(server as never);
+      };
+    }));
+    let finishApply = () => undefined as void;
+    vi.mocked(api.post).mockReset().mockImplementation(() => new Promise((resolve) => {
+      finishApply = () => {
+        server = { ...server, entries: [{ ...server.entries[0]!, status: "imported", imported_item_id: "item-e1" }] };
+        resolve({ batch: server, created: 1, merged: 0, skipped: 0, rejected: 0, failed: 0, failures: [] } as never);
+      };
+    }));
+    renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Ladder" }));
+    const bulk = () => screen.getAllByRole("button", { name: "Add 1 selected item" });
+    const rowAdd = () => within(row("Ladder")).getByRole("button", { name: "Add item" });
+    await within(block).findByRole("button", { name: "Replace picture" });
+    for (const button of [...bulk(), rowAdd()]) expect(button).toBeEnabled();
+
+    // A replacement is on its way: the user has not seen it, so nothing can be added.
+    fireEvent.paste(block, { clipboardData: { files: [new File(["png"], "copied.png", { type: "image/png" })] } });
+    await waitFor(() => expect(api.postForm).toHaveBeenCalledTimes(1));
+    for (const button of [...bulk(), rowAdd()]) expect(button).toBeDisabled();
+    await userEvent.click(rowAdd());
+    expect(api.post).not.toHaveBeenCalled();
+
+    // The new picture is shown. Now the item can be added, with the picture it shows.
+    await act(async () => finishUpload());
+    await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    for (const button of [...bulk(), rowAdd()]) expect(button).toBeEnabled();
+    await userEvent.click(bulk()[0]!);
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.post).mock.calls[0]).toEqual(["/imports/batch-1/apply", {
+      entries: [expect.objectContaining({ id: "e1", action: "import" })],
+      product_picture_version: "v2",
+    }]);
+
+    // While the item is being added, the picture it gets cannot be changed.
+    for (const name of ["Replace picture", "Remove picture"]) {
+      expect(within(block).getByRole("button", { name })).toBeDisabled();
+    }
+    fireEvent.paste(block, { clipboardData: { files: [new File(["png"], "late.png", { type: "image/png" })] } });
+    expect(api.postForm).toHaveBeenCalledTimes(1);
+    expect(api.delete).not.toHaveBeenCalled();
+    await act(async () => finishApply());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Product picture" })).not.toBeInTheDocument());
+  });
+
+  it("shows the picture again when it was changed elsewhere, and adds nothing", async () => {
+    signedIn = true;
+    const metadata = (version: string) => ({
+      product_url: "https://shop.example/p/1", product_picture: { origin: "upload", version },
+    });
+    server = batchOf([entry("e1", "Ladder")], { metadata: metadata("v1") });
+    vi.mocked(api.post).mockReset().mockImplementation(async () => {
+      // Another tab put a different picture in its place.
+      server = { ...server, metadata: metadata("v2") };
+      throw new ApiError(409, "product_picture_changed", "The product picture of this import was changed after you looked at it.");
+    });
+    renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    await userEvent.click(within(row("Ladder")).getByRole("button", { name: "Add item" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/imports/batch-1/apply", expect.objectContaining({ product_picture_version: "v1" })));
+    // The row still waits, and the page now shows the picture the import has.
+    await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    expect(within(row("Ladder")).getByRole("button", { name: "Add item" })).toBeEnabled();
+    const { toast } = await import("sonner");
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("was changed after you looked at it"));
+  });
+
   it("offers a picture for a link without one, and shows no picture part for several rows", async () => {
     signedIn = true;
     const metadata = { product_url: "https://shop.example/p/1", product_picture_note: "The page shows no product picture." };

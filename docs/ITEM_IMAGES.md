@@ -285,6 +285,13 @@ Rules:
   private copy.
 - A real photo always comes first. If the item has one, no reference picture is
   added.
+- In the review of an import, the item is added only with the picture the user
+  looked at. While the picture is being replaced or removed, nothing can be
+  added. While the item is being added, the picture cannot be changed. The page
+  sends the version of the picture it shows (`product_picture_version`) with the
+  approval. If the import has another picture by then, for example one changed
+  in another tab, the server answers `409 product_picture_changed`, adds
+  nothing, and the page shows the picture the import has now.
 - A picture from a link is labelled **Reference image · from your link**. The
   stored row has `permission_basis = user_link`, the page link, the picture link
   and the time. A picture file is labelled **Reference image · added by you**

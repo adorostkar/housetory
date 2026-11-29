@@ -157,6 +157,42 @@ def test_link_import_shows_its_picture_in_the_review_and_saves_what_the_user_kep
     assert client.get(f"/api/v1/imports/{detail['id']}/picture").status_code == 200
 
 
+def test_an_item_is_added_only_with_the_picture_the_user_looked_at(owner_client, monkeypatch):
+    client = owner_client
+    web(monkeypatch)
+
+    def add(detail, version):
+        return client.post(
+            f"/api/v1/imports/{detail['id']}/apply",
+            json={
+                "entries": [{"id": detail["entries"][0]["id"], "action": "import"}],
+                "product_picture_version": version,
+            },
+        )
+
+    # The page shows one picture. Another tab puts a different one in its place.
+    detail = link_import(client)
+    seen = detail["metadata"]["product_picture"]["version"]
+    other = upload(client, f"/api/v1/imports/{detail['id']}/picture", png((300, 200))).json()
+    for stale in (seen, None):
+        refused = add(detail, stale)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "product_picture_changed"
+    # Nothing was added, and the row still waits for the user to look again.
+    assert client.get("/api/v1/items").json()["total"] == 0
+    assert client.get(f"/api/v1/imports/{detail['id']}").json()["status"] == "review"
+    added = add(detail, other["metadata"]["product_picture"]["version"])
+    assert added.status_code == 200 and added.json()["created"] == 1, added.text
+    saved = picture(client, client.get("/api/v1/items").json()["items"][0]["id"])
+    assert (saved["width"], saved["height"]) == (300, 200)
+
+    # The same holds when the picture was removed: "no picture" is what the user saw.
+    detail = link_import(client)
+    client.delete(f"/api/v1/imports/{detail['id']}/picture")
+    assert add(detail, detail["metadata"]["product_picture"]["version"]).status_code == 409
+    assert add(detail, None).json()["created"] == 1
+
+
 def test_link_import_without_a_usable_picture_stays_usable_and_takes_a_pasted_one(
     owner_client, monkeypatch
 ):

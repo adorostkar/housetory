@@ -103,6 +103,13 @@ def stored(batch: ImportBatch) -> dict[str, str] | None:
     return record
 
 
+def version(batch: ImportBatch) -> str | None:
+    """What names the picture the review shows now, or None when it shows none."""
+    if stored(batch) is None:
+        return None
+    return ((batch.metadata_json or {}).get(PUBLIC) or {}).get("version")
+
+
 def attach(db: Session, batch: ImportBatch, item: Item) -> None:
     """Give a new item the picture its review showed. A picture that cannot be used
     never stops the item from being added."""

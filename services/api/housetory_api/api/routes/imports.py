@@ -464,6 +464,20 @@ def apply_import_route(
     db: Session = Depends(get_db),
 ) -> ImportApplyResult:
     batch = _get_batch(db, auth.household.id, batch_id)
+    if "product_picture_version" in payload.model_fields_set and any(
+        entry.action == "import" for entry in payload.entries
+    ):
+        # A picture change takes the same lock, so it is either seen here or it waits
+        # until this approval has taken the import out of review.
+        db.refresh(batch, with_for_update=True)
+        if product_picture.version(batch) != payload.product_picture_version:
+            db.rollback()
+            raise ApiError(
+                409,
+                "product_picture_changed",
+                "The product picture of this import was changed after you looked at it. "
+                "Check the picture, then add the item again.",
+            )
     try:
         return apply_import(db, batch, payload.entries)
     except ValueError as exc:

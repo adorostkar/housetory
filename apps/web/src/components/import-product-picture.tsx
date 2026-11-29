@@ -20,11 +20,17 @@ interface ProductPicture {
 export function ImportProductPicture({
   batch,
   canWrite,
+  locked = false,
   onChange,
+  onBusyChange,
 }: {
   batch: ImportBatchDetail;
   canWrite: boolean;
+  /** True while the item is being added: the picture it gets must not change now. */
+  locked?: boolean;
   onChange: (batch: ImportBatchDetail) => void;
+  /** Told while a change of the picture is on its way, so nothing is added meanwhile. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const picture = (batch.metadata.product_picture as ProductPicture | undefined) ?? null;
   const note = typeof batch.metadata.product_picture_note === "string"
@@ -34,14 +40,19 @@ export function ImportProductPicture({
   const [error, setError] = React.useState<string | null>(null);
 
   const run = (request: () => Promise<ImportBatchDetail>) => {
-    if (busy) return;
+    if (busy || locked) return;
     setBusy(true);
+    onBusyChange?.(true);
     setError(null);
     request()
       .then(onChange)
       .catch((caught) => setError(getApiErrorMessage(caught)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        setBusy(false);
+        onBusyChange?.(false);
+      });
   };
+  const disabled = busy || locked;
 
   const use = (file: File | null | undefined) => {
     if (!file) return;
@@ -79,7 +90,7 @@ export function ImportProductPicture({
       // A picture can be pasted with the keyboard while this part has the focus.
       tabIndex={canWrite ? 0 : undefined}
       onPaste={(event) => {
-        if (!canWrite) return;
+        if (!canWrite || disabled) return;
         const file = Array.from(event.clipboardData.files).find((entry) => entry.type.startsWith("image/"));
         if (!file) return;
         event.preventDefault();
@@ -129,12 +140,12 @@ export function ImportProductPicture({
                   event.target.value = "";
                 }}
               />
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => fileRef.current?.click()}>
+              <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => fileRef.current?.click()}>
                 {busy ? <Spinner /> : <ImagePlus />}
                 {picture ? "Replace picture" : "Choose picture"}
               </Button>
               {canReadClipboard && (
-                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void pasteFromClipboard()}>
+                <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => void pasteFromClipboard()}>
                   <ClipboardPaste />
                   Paste picture
                 </Button>
@@ -144,7 +155,7 @@ export function ImportProductPicture({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  disabled={busy}
+                  disabled={disabled}
                   onClick={() => run(() => api.delete<ImportBatchDetail>(`/imports/${batch.id}/picture`))}
                 >
                   <Trash2 />
