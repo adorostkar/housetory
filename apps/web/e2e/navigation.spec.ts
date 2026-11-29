@@ -58,10 +58,133 @@ test("phone has one bottom bar and a room rail that hides and stays hidden", asy
   await expect(page.getByTestId("bottom-bar")).toBeVisible();
   await expect(page.getByTestId("room-rail")).toHaveCount(0);
 
-  // With the rooms hidden, the page title brings them back.
+  // With the rooms hidden, the page title opens them over the page. The page keeps its width.
+  const main = page.locator("main");
+  const place = async () => {
+    const box = await main.boundingBox();
+    return { x: box!.x, width: box!.width };
+  };
+  const mainBefore = await place();
   await page.getByRole("heading", { level: 1 }).getByRole("button").click();
   await expect(page.getByTestId("room-rail")).toBeVisible();
+  expect(await place()).toEqual(mainBefore);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test("phone rooms opened from the title close after one choice and on a tap outside", async ({ page, request }) => {
+  const name = `Peek room ${Date.now()}`;
+  const created = await request.post("/api/v1/rooms", { data: { name } });
+  expect(created.ok()).toBeTruthy();
+  const room = (await created.json()) as { id: string };
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/items");
+  const bar = page.getByTestId("bottom-bar");
+  await bar.getByRole("button", { name: "Hide rooms" }).click();
+  const peek = page.getByTestId("rail-peek");
+  const title = page.getByRole("heading", { level: 1 }).getByRole("button");
+  await expect(peek).toHaveCount(0);
+
+  // More is not a destination: the rooms stay while it opens and closes.
+  await title.click();
+  await expect(peek).toBeVisible();
+  await peek.getByRole("button", { name: "More", exact: true }).click();
+  await expect(peek.getByTestId("rail-more").getByRole("link")).toHaveCount(MORE.length);
+  await peek.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(peek.getByTestId("rail-more")).toHaveCount(0);
+  await expect(peek).toBeVisible();
+
+  // The page that is already open is a choice too.
+  await peek.getByRole("link", { name: "All", exact: true }).click();
+  await expect(peek).toHaveCount(0);
+  await expect(page).toHaveURL(/\/items$/);
+
+  // A tap outside closes the rooms and does nothing else.
+  const add = await bar.getByRole("button", { name: "Add items" }).boundingBox();
+  await title.click();
+  await expect(peek).toBeVisible();
+  // A person taps once the rooms have slid in. The dialog ignores a tap in its first instant.
+  await expect.poll(async () => (await peek.boundingBox())?.x).toBe(0);
+  await page.mouse.click(add!.x + add!.width / 2, add!.y + add!.height / 2);
+  await expect(peek).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await title.click();
+  await expect(peek).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(peek).toHaveCount(0);
+
+  // A room: its page opens and the rooms are gone. They stay hidden after a reload.
+  await title.click();
+  await peek.getByRole("link", { name, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}$`));
+  await expect(page.getByTestId("room-rail")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
+  expect(await page.evaluate(() => window.localStorage.getItem("housetory-rail"))).toBe("hidden");
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
+  await expect(page.getByTestId("room-rail")).toHaveCount(0);
+
+  // A choice under More closes them as well. So does Back.
+  await title.click();
+  await peek.getByRole("button", { name: "More", exact: true }).click();
+  await peek.getByTestId("rail-more").getByRole("link", { name: "Places", exact: true }).click();
+  await expect(page).toHaveURL(/\/rooms$/);
+  await expect(peek).toHaveCount(0);
+  await title.click();
+  await expect(peek).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}$`));
+  await expect(peek).toHaveCount(0);
+
+  // Rooms kept open with the bar button stay open after a choice, as before.
+  await bar.getByRole("button", { name: "Show rooms" }).click();
+  const rail = page.getByTestId("room-rail");
+  await expect(rail).toBeVisible();
+  await expect(peek).toHaveCount(0);
+  await rail.getByRole("link", { name: "All", exact: true }).click();
+  await expect(page).toHaveURL(/\/items$/);
+  await expect(rail).toBeVisible();
+  await rail.getByRole("link", { name: "All", exact: true }).click();
+  await expect(rail).toBeVisible();
+
+  // On desktop width there is the sidebar only, also when the rooms were open over the page.
+  await bar.getByRole("button", { name: "Hide rooms" }).click();
+  await title.click();
+  await expect(peek).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(peek).toHaveCount(0);
+  await expect(page.getByTestId("room-rail")).toHaveCount(0);
+  const nav = page.locator("aside").getByRole("navigation", { name: "Rooms" });
+  await nav.getByRole("link", { name: new RegExp(`^${name}`) }).click();
+  await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}$`));
+  await expect(nav).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(peek).toHaveCount(0);
+});
+
+test("phone rooms opened from the title stay open while a property is chosen", async ({ page, request }) => {
+  // A second property, so the rail shows the property menu.
+  const name = `Peek cabin ${Date.now()}`;
+  const created = await request.post("/api/v1/properties", { data: { name } });
+  expect(created.ok()).toBeTruthy();
+  const property = (await created.json()) as { id: string };
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/items");
+    await page.getByTestId("bottom-bar").getByRole("button", { name: "Hide rooms" }).click();
+    await page.getByRole("heading", { level: 1 }).getByRole("button").click();
+    const peek = page.getByTestId("rail-peek");
+    for (const choice of [name, "All properties"]) {
+      await peek.getByRole("button", { name: /^Property:/ }).click();
+      await page.getByRole("menuitem", { name: choice, exact: true }).click();
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await expect(peek).toBeVisible();
+    }
+    await expect(page).toHaveURL(/\/items$/);
+  } finally {
+    await request.delete(`/api/v1/properties/${property.id}`);
+  }
 });
 
 test("phone Add items sheet closes from every part of its Close button", async ({ page }) => {

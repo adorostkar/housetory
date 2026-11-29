@@ -198,6 +198,12 @@ What was built:
   of their pages is open.
 - **Rail.** It can be hidden. The choice is remembered on the device. The button
   keeps its place in the bar. With the rail hidden, the page title opens it.
+  *Changed later (issue 4):* the title now opens the rail over the page, for
+  one choice. The page keeps its full width. The rail closes after a tap on a
+  room or another destination (also the one that is open), after a tap
+  outside it, and on Escape or Back. "More" and the home menu do not close it.
+  The rail stays hidden afterwards. A rail that is kept open with the button
+  in the bar works as before: it pushes the page and stays after a tap.
 - **Homes.** With more than one property, a home tile at the top of the rail
   chooses which rooms are shown. The list pages follow the same choice.
 - **"This item" chip.** On an item, room, place or document page the field shows

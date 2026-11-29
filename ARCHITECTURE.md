@@ -622,7 +622,9 @@ deployment.
 - The shell (`components/app-shell.tsx`, `components/shell/`) has no top header
   and no tab bar. On a phone a rail of rooms sits on the left (All, each
   top-level room, On loan, More) and can be hidden; one bar at the bottom holds
-  the show/hide button, the search and ask field and Add. On desktop the rooms
+  the show/hide button, the search and ask field and Add. With the rail hidden,
+  the page title opens it over the page for one choice: it closes after a tap
+  on a destination or outside it, and stays hidden. On desktop the rooms
   are a sidebar with names and counts and the bar sits at the bottom of the main
   column. More rolls its choices (Places, Documents, Purchases, Insurance,
   Stocktake, Review, Settings) up over the rooms. From 1200 px an item (detail,

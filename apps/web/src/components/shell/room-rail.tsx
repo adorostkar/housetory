@@ -240,6 +240,7 @@ function Tile({
   active,
   badge,
   title,
+  onNavigate,
 }: {
   to: string;
   label: string;
@@ -247,9 +248,10 @@ function Tile({
   active: boolean;
   badge?: number;
   title?: string;
+  onNavigate?: () => void;
 }) {
   return (
-    <Link to={to} aria-current={active ? "page" : undefined} title={title ?? label} className={tileClass(active)}>
+    <Link to={to} aria-current={active ? "page" : undefined} title={title ?? label} className={tileClass(active)} onClick={onNavigate}>
       <Icon aria-hidden="true" className="size-[1.3rem]" strokeWidth={active ? 2.1 : 1.8} />
       <span className="line-clamp-2 max-w-full break-words">{label}</span>
       {badge ? (
@@ -262,8 +264,22 @@ function Tile({
   );
 }
 
-/** The phone rail: All, the rooms, On loan and More. It scrolls when there are many rooms. */
-export function RoomRail({ model, className, style }: { model: RailModel; className?: string; style?: React.CSSProperties }) {
+/**
+ * The phone rail: All, the rooms, On loan and More. It scrolls when there are many rooms.
+ * `onNavigate` runs when a destination is tapped, also the one that is already open.
+ * More and the property menu are not destinations.
+ */
+export function RoomRail({
+  model,
+  className,
+  style,
+  onNavigate,
+}: {
+  model: RailModel;
+  className?: string;
+  style?: React.CSSProperties;
+  onNavigate?: () => void;
+}) {
   const location = useLocation();
   const moreActive = model.active?.startsWith("more:") ?? false;
   const more = useMoreRoll(location.pathname, moreActive);
@@ -289,7 +305,7 @@ export function RoomRail({ model, className, style }: { model: RailModel; classN
           </button>
         </PropertyMenu>
       )}
-      <Tile to="/items" label="All" title="All items" icon={model.properties.length > 1 ? LayoutGrid : House} active={model.active === "all"} />
+      <Tile to="/items" label="All" title="All items" icon={model.properties.length > 1 ? LayoutGrid : House} active={model.active === "all"} onNavigate={onNavigate} />
       <div className="relative min-h-0 w-full flex-1 overflow-hidden">
         <div
           className="no-scrollbar flex h-full flex-col items-center gap-px overflow-y-auto overscroll-contain"
@@ -297,7 +313,7 @@ export function RoomRail({ model, className, style }: { model: RailModel; classN
           inert={more.state === "open"}
         >
           {model.rooms.map((room) => (
-            <Tile key={room.id} to={`/rooms/${room.id}`} label={room.name} icon={roomIcon(room.name)} active={model.active === room.id} />
+            <Tile key={room.id} to={`/rooms/${room.id}`} label={room.name} icon={roomIcon(room.name)} active={model.active === room.id} onNavigate={onNavigate} />
           ))}
         </div>
         {more.state !== "closed" && (
@@ -311,13 +327,13 @@ export function RoomRail({ model, className, style }: { model: RailModel; classN
             )}
           >
             {MORE_DESTINATIONS.filter((entry) => entry.to !== "/loans").map((entry) => (
-              <Tile key={entry.to} to={entry.to} label={entry.short} title={entry.label} icon={entry.icon} active={model.active === `more:${entry.to}`} />
+              <Tile key={entry.to} to={entry.to} label={entry.short} title={entry.label} icon={entry.icon} active={model.active === `more:${entry.to}`} onNavigate={onNavigate} />
             ))}
           </div>
         )}
       </div>
       <span aria-hidden="true" className="my-1 h-px w-9 bg-border" />
-      <Tile to="/loans" label="On loan" icon={Handshake} active={model.active === "loans"} badge={model.overdue} />
+      <Tile to="/loans" label="On loan" icon={Handshake} active={model.active === "loans"} badge={model.overdue} onNavigate={onNavigate} />
       <button
         type="button"
         className={tileClass(moreActive && more.state !== "open")}

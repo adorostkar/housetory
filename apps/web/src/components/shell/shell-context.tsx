@@ -5,6 +5,9 @@ interface ShellState {
   compact: boolean;
   railOpen: boolean;
   setRailOpen: (open: boolean) => void;
+  /** The rail is hidden and lies over the page for one choice. It is not remembered. */
+  railPeek: boolean;
+  setRailPeek: (open: boolean) => void;
 }
 
 const ShellContext = React.createContext<ShellState | null>(null);
