@@ -58,9 +58,9 @@ function renderStatus(
 }
 
 describe("ItemLoanStatus", () => {
-  it("says who has a fully lent item, with its dates, without exposing notes", () => {
+  it("says who a fully lent item is on loan to, with its dates, without exposing notes", () => {
     renderStatus();
-    expect(screen.getByText("With Mohsen")).toBeVisible();
+    expect(screen.getByText("On loan to Mohsen")).toBeVisible();
     expect(screen.getByText(/^Lent .*2026 · no return date$/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Return" })).toBeVisible();
     expect(screen.queryByText(/PRIVATE BORROWER NOTE/)).not.toBeInTheDocument();
@@ -72,7 +72,7 @@ describe("ItemLoanStatus", () => {
       atHomeQuantity: 2,
       loans: [loan({ due_on: "2026-11-20" })],
     });
-    expect(screen.getByText("1 of 3 with Mohsen")).toBeVisible();
+    expect(screen.getByText("1 of 3 on loan to Mohsen")).toBeVisible();
     expect(screen.getByText(/due .*2026 · owned 3 · here 2 · on loan 1/)).toBeVisible();
   });
 
@@ -100,7 +100,7 @@ describe("ItemLoanStatus", () => {
 
   it("keeps state visible but hides return controls from viewers", () => {
     renderStatus({ canWrite: false });
-    expect(screen.getByText("With Mohsen")).toBeVisible();
+    expect(screen.getByText("On loan to Mohsen")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Return" })).not.toBeInTheDocument();
   });
 

@@ -117,6 +117,12 @@ Simulator record") the rules are these:
   open.
 - `useKeepFocusedFieldVisible` moves the page so that the field being typed in
   is above a sticky Save bar.
+- The Save bar of the item form carries `data-save-bar`. While it is on the
+  page, a field that gets the focus stops above it (more `scroll-padding-bottom`
+  on the page, `scroll-pb-32` in the item panel). And with the phone keyboard
+  open, a tap on Save or Cancel leaves the focus in the field. Without that,
+  the bar moved when the field lost the focus, and the first tap on Save was
+  lost (found in Mobile Safari on the iOS Simulator, issue #3).
 - On a touch screen, opening an existing item for editing does not focus a
   field, so the keyboard does not cover the form.
 - The root element carries `data-keyboard="open"` while a touch keyboard is

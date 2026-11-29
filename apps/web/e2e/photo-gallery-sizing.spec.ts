@@ -72,7 +72,7 @@ const viewports = [
   { width: 1440, height: 1000 },
 ];
 
-test("actual photos stay inside a bounded gallery with their complete aspect ratio", async ({
+test("the cover stands beside the name and actual photos open with their complete aspect ratio", async ({
   page,
   request,
 }) => {
@@ -96,19 +96,25 @@ test("actual photos stay inside a bounded gallery with their complete aspect rat
       page.getByRole("heading", { name: itemName, level: 1 }),
     ).toBeVisible();
 
-    // The page shows small thumbnails; the whole photograph opens full screen.
-    const strip = page.getByTestId("photo-strip");
-    await expect(strip).toBeVisible();
-    const stripBox = await strip.boundingBox();
-    expect(stripBox).not.toBeNull();
-    expect(stripBox?.height ?? 0).toBeLessThan(120);
+    // One larger cover stands beside the name; the whole photograph opens full screen.
+    const cover = page.getByTestId("item-cover");
+    await expect(cover).toBeVisible();
+    await expect(cover).toHaveAccessibleName(`View photograph 1 of ${photos.length}`);
+    const coverBox = (await cover.boundingBox())!;
+    const coverSize = viewport.width >= 640 ? 128 : 112;
+    expect(Math.abs(coverBox.width - coverSize)).toBeLessThan(1.5);
+    expect(Math.abs(coverBox.height - coverSize)).toBeLessThan(1.5);
+    const titleBox = (await page
+      .getByRole("heading", { name: itemName, level: 1 })
+      .boundingBox())!;
+    expect(titleBox.x).toBeGreaterThanOrEqual(coverBox.x + coverBox.width);
+    expect(titleBox.y).toBeLessThan(coverBox.y + coverBox.height);
+    // The other thumbnails wait behind "Manage photos".
+    await expect(page.getByTestId("photo-strip")).toHaveCount(0);
 
+    await cover.click();
     for (const [index, photo] of photos.entries()) {
-      const thumbnail = page.getByRole("button", { name: `View photograph ${index + 1}` });
-      const thumbnailBox = await thumbnail.boundingBox();
-      expect(Math.abs((thumbnailBox?.width ?? 0) - 96)).toBeLessThan(1.5);
-      expect(Math.abs((thumbnailBox?.height ?? 0) - 96)).toBeLessThan(1.5);
-      await thumbnail.click();
+      if (index > 0) await page.getByRole("button", { name: "Next photograph" }).click();
       const image = page.getByAltText(`${itemName} photograph ${index + 1}`);
       await expect
         .poll(async () =>
@@ -144,8 +150,18 @@ test("actual photos stay inside a bounded gallery with their complete aspect rat
           fullPage: false,
         });
       }
-      await page.getByRole("button", { name: "Close photograph viewer" }).click();
     }
+    await page.getByRole("button", { name: "Close photograph viewer" }).click();
+
+    // "Manage photos" shows every thumbnail and the add tile, in one row of small tiles.
+    await page.getByRole("button", { name: "Manage photos" }).click();
+    const strip = page.getByTestId("photo-strip");
+    await expect(strip.getByRole("button", { name: /^Choose photograph \d/ })).toHaveCount(
+      photos.length,
+    );
+    await expect(strip.getByRole("button", { name: "Take a photo" })).toHaveCount(1);
+    const stripBox = (await strip.boundingBox())!;
+    expect(stripBox.height).toBeLessThan(120);
   }
 });
 
@@ -225,7 +241,7 @@ test("inventory grid and compact list fit complete actual photos without croppin
   });
 });
 
-test("reference and AI images stay inside the same bounded gallery frame", async ({
+test("reference and AI images stay inside the same cover tile", async ({
   page,
   request,
 }) => {
@@ -335,11 +351,13 @@ test("reference and AI images stay inside the same bounded gallery frame", async
       await expect(
         page.getByRole("heading", { name: itemName, level: 1 }),
       ).toBeVisible();
-      // The reference or AI image is one small tile in the photo strip.
-      const frame = page.getByTestId("photo-strip").locator("> div").first();
+      // The reference or AI image is the one tile beside the name.
+      const frame = page.getByTestId("item-cover");
       const frameBox = await frame.boundingBox();
       expect(frameBox).not.toBeNull();
-      expect(Math.abs((frameBox?.height ?? 0) - 96)).toBeLessThan(1.5);
+      expect(
+        Math.abs((frameBox?.height ?? 0) - (viewport.width >= 640 ? 128 : 112)),
+      ).toBeLessThan(1.5);
 
       const image = page.getByAltText(`${itemName} ${variant.label.toLowerCase()}`);
       await expect

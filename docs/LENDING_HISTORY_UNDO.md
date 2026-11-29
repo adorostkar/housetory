@@ -164,9 +164,9 @@ original history event is locked and can only receive one compensating event.
   desktop), which shows a badge with the number of past-due loans. It lists open loans by
   default, with borrower, item link, quantity, lent/due dates, status and an
   optional local-date past-due filter.
-- Item details have a **Lend** action and the owned/here/on-loan quantities in
-  the **Right now** row, open-loan links, a **Loans** tab and a **History** tab
-  with the timeline.
+- Item details have a **Lend** action beside the place, a loan line with the
+  borrower and the owned/here/on-loan quantities while units are lent, open-loan
+  links, a **Loans** tab and a **History** tab with the timeline.
 - Loan detail shows borrower/date/quantity context, returns, corrections,
   cancellation and history with safe undo controls.
 - Container detail shows movement history (closed until opened), including inherited-content counts.

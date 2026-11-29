@@ -54,7 +54,7 @@ import {
   locationPath,
   roomPath,
 } from "@/lib/utils";
-import { CONDITIONS, FormSection, OptionalFormSection } from "@/components/item-form-sections";
+import { CONDITIONS, OptionalFormSection } from "@/components/item-form-sections";
 import { ItemDraftBanner, useItemFormProtection } from "@/components/item-form-draft";
 import { itemDraftFormId } from "@/lib/item-drafts";
 
@@ -140,7 +140,7 @@ function ItemFormFields(props: ItemFormProps) {
   const [quantity, setQuantity] = React.useState(String(item?.quantity ?? 1));
   const storageLocked = Boolean(item?.storage?.active);
   const [condition, setCondition] = React.useState<ItemCondition>(
-    template?.condition ?? "good",
+    template?.condition ?? "unknown",
   );
   const [roomId, setRoomId] = React.useState(template?.room?.id ?? defaultRoomId ?? "");
   const [locationId, setLocationId] = React.useState(
@@ -479,6 +479,7 @@ function ItemFormFields(props: ItemFormProps) {
   const identityParts = [
     [brand.trim(), model.trim()].filter(Boolean).join(" "),
     serialNumber.trim() ? `Serial ${serialNumber.trim()}` : "",
+    condition !== "unknown" ? `${CONDITION_LABELS[condition]} condition` : "",
     selectedCategory?.name ?? "",
     selectedTagNames.length > 0
       ? `${selectedTagNames.length} tag${selectedTagNames.length === 1 ? "" : "s"}`
@@ -488,7 +489,7 @@ function ItemFormFields(props: ItemFormProps) {
   const identitySummary =
     identityParts.length > 0
       ? identityParts.join(" · ")
-      : "Brand, model, serial, description, category and tags are optional.";
+      : "No item details recorded.";
 
   const purchaseStatusLabel =
     purchaseInfoStatus === "unknown"
@@ -517,7 +518,7 @@ function ItemFormFields(props: ItemFormProps) {
     ? "Check the purchase amount before saving."
     : purchaseParts.length > 0
       ? purchaseParts.join(" · ")
-      : "No purchase information recorded.";
+      : "No purchase recorded.";
 
   const legacyEstimateSummary =
     item?.current_value_cents != null
@@ -634,10 +635,7 @@ function ItemFormFields(props: ItemFormProps) {
           />
         )}
 
-        <FormSection
-          title="The essentials"
-          description="Name, quantity and place come first. Optional identity and financial details stay collapsed below."
-        >
+        <section data-testid="item-form-basics" className="surface space-y-5 p-5">
               <Field label="Item name" htmlFor="item-name" error={fieldErrors?.name}>
                 <Input
                   id="item-name"
@@ -652,7 +650,6 @@ function ItemFormFields(props: ItemFormProps) {
                 />
               </Field>
 
-              <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-4">
                 <Field
                   label="Quantity"
                   htmlFor="item-quantity"
@@ -672,23 +669,10 @@ function ItemFormFields(props: ItemFormProps) {
                     step={1}
                     value={quantity}
                     disabled={storageLocked}
+                    className="max-w-[7rem]"
                     onChange={(event) => setQuantity(event.target.value)}
                   />
                 </Field>
-                <Field label="Condition" htmlFor="item-condition">
-                  <Select
-                    id="item-condition"
-                    value={condition}
-                    onChange={(event) => setCondition(event.target.value as ItemCondition)}
-                  >
-                    {CONDITIONS.map((value) => (
-                      <option key={value} value={value}>
-                        {CONDITION_LABELS[value]}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
 
               <div className="rounded-xl border border-border/60 bg-background/30">
                 <button
@@ -804,12 +788,12 @@ function ItemFormFields(props: ItemFormProps) {
                   </div>
                 </div>
               </div>
-            </FormSection>
+            </section>
 
         <div className="space-y-6" data-testid="optional-form-sections">
             <OptionalFormSection
               id="optional-identity"
-              title="Identity & organisation"
+              title="Item details"
               summary={identitySummary}
               open={identityOpen}
               onToggle={() => setIdentityOpen((current) => !current)}
@@ -853,6 +837,20 @@ function ItemFormFields(props: ItemFormProps) {
                   onChange={(event) => setDescription(event.target.value)}
                   placeholder="Colour, material, where it came from, anything worth remembering."
                 />
+              </Field>
+
+              <Field label="Condition" htmlFor="item-condition">
+                <Select
+                  id="item-condition"
+                  value={condition}
+                  onChange={(event) => setCondition(event.target.value as ItemCondition)}
+                >
+                  {CONDITIONS.map((value) => (
+                    <option key={value} value={value}>
+                      {CONDITION_LABELS[value]}
+                    </option>
+                  ))}
+                </Select>
               </Field>
 
               <Field label="Category" htmlFor="item-category" error={fieldErrors?.category_id}>
@@ -1289,9 +1287,14 @@ function ItemFormFields(props: ItemFormProps) {
             </OptionalFormSection>
         </div>
 
-        {/* Save stays in reach: the footer sticks to the bottom of whatever scrolls the form. */}
+        {/* Save stays in reach: the footer sticks to the bottom of whatever scrolls the form.
+            `data-save-bar` does two things. A field that gets the focus stops above the
+            footer, not under it (globals.css). And with the phone keyboard open, a tap on
+            Save or Cancel leaves the focus in the field: otherwise the footer moves under
+            the finger and the tap is lost (use-keyboard-inset.ts). */}
         <div
           data-testid="item-form-footer"
+          data-save-bar=""
           className={cn(
             "sticky z-20 -mx-1 flex items-center justify-end gap-3 border-t border-border/70 bg-background/95 px-1 py-3 backdrop-blur-xl",
             // A small phone with the keyboard open: the footer would cover the field.

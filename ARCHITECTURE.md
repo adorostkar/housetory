@@ -839,13 +839,15 @@ deployment.
 - Item cards resolve the nearest container from `location_path`; item detail
   links to container pages; room place menus link to container pages and show
   identifiers.
-- Item detail is one narrow column: the title, a **Lives in** row (the recorded
-  place, with Move), a **Right now** row, the photo strip and tabs (Contents for
-  an item that stores things, Info, Documents, Loans, History). The Right now
-  row holds the open-loan truth: borrower or
-  multi-borrower summary, owned/here/on-loan quantities, optional recorded due
-  date, overdue text and per-loan Return actions for writers. Viewers see
-  the same state without mutation controls. The Loans tab and history remain.
+- Item detail is one narrow column: the cover photo beside the title, one place
+  row (the recorded place, with Move and Lend), a loan line while units are
+  lent, and tabs (Contents for an item that stores things, Info, Documents,
+  Loans, History). The loan line holds the open-loan truth: "On loan to" the
+  borrower or a multi-borrower summary, owned/here/on-loan quantities, optional
+  recorded due date, overdue text and per-loan Return actions for writers.
+  Viewers see the same state without mutation controls. The Loans tab and
+  history remain. The other photos, adding, order, cover, delete and the image
+  source are behind **Manage photos**.
 - The Loans page has a New loan picker over active household inventory with current
   available stock, disabled fully loaned items and picker/loading/no-match/error
   states. The existing Lend and Return dialogs enforce server stock/archive checks

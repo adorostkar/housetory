@@ -94,7 +94,7 @@ export const CONDITION_LABELS: Record<ItemCondition, string> = {
   good: "Good",
   fair: "Fair",
   poor: "Poor",
-  unknown: "Unknown",
+  unknown: "Not set",
 };
 
 export const LOCATION_KIND_LABELS: Record<LocationKind, string> = {

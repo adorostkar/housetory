@@ -302,6 +302,8 @@ def test_web_comparables_are_reported_in_the_preview(owner_client, monkeypatch, 
     def fake_search(db, household_id, query, *, count=5):
         assert "Secret" not in query
         assert "SN-WEB-PRIVATE" not in query
+        # The item has no recorded condition, so the search does not name one.
+        assert "condition" not in query
         return [
             manual_web.GenericWebResult(
                 title="Used Web camera listing",

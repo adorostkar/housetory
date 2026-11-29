@@ -16,7 +16,7 @@ function loanDates(loan: Loan) {
 }
 
 /**
- * Who has the item right now, with a Return button for each open loan. It
+ * Who the item is on loan to, with a Return button for each open loan. It
  * renders nothing when no unit is on loan. Private loan notes are not shown.
  */
 export function ItemLoanStatus({
@@ -49,9 +49,9 @@ export function ItemLoanStatus({
   const singleBorrower = borrowers.length === 1;
   const heading =
     fullyLoaned && singleBorrower
-      ? `With ${borrowers[0]}`
+      ? `On loan to ${borrowers[0]}`
       : singleBorrower
-        ? `${onLoanQuantity} of ${ownedQuantity} with ${borrowers[0]}`
+        ? `${onLoanQuantity} of ${ownedQuantity} on loan to ${borrowers[0]}`
         : fullyLoaned
           ? `All ${onLoanQuantity} ${unitLabel(onLoanQuantity)} on loan`
           : `${onLoanQuantity} of ${ownedQuantity} on loan`;

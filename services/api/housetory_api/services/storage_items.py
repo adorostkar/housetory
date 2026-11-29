@@ -413,7 +413,7 @@ def create_item_for_location(
         storage_location_id=location.parent_id,
         name=resolved_name,
         quantity=1,
-        condition=ItemCondition.GOOD.value,
+        condition=ItemCondition.UNKNOWN.value,
     )
     db.add(item)
     db.flush()

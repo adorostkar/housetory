@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,6 +59,7 @@ const loan = {
 const state = vi.hoisted(() => ({
   item: null as unknown,
   loans: null as unknown,
+  properties: [] as Array<{ id: string; name: string }>,
 }));
 
 vi.mock("@/lib/queries", () => ({
@@ -66,6 +67,7 @@ vi.mock("@/lib/queries", () => ({
   useInvalidateInventory: () => vi.fn(),
   useSession: () => query({ user: { id: "user-1" }, household: { id: "house-1" } }),
   useRooms: () => query({ items: [] }),
+  useProperties: () => query({ items: state.properties }),
   useLocations: () => query({ items: [] }),
   useItemHistory: () => query({ items: [] }),
   useItemLoans: () => query(state.loans),
@@ -90,9 +92,6 @@ vi.mock("@/components/bulk-organise-dialogs", () => ({
 }));
 vi.mock("@/components/item-disposition-dialog", () => ({
   ItemDispositionDialog: () => null,
-}));
-vi.mock("@/components/photo-gallery", () => ({
-  PhotoGallery: () => <div>gallery</div>,
 }));
 vi.mock("@/components/item-image-controls", () => ({
   ItemImageControls: () => null,
@@ -135,6 +134,7 @@ function renderPage(entry = "/items/item-1", presentation?: "page" | "panel") {
 beforeEach(() => {
   localStorage.clear();
   state.item = baseItem;
+  state.properties = [{ id: "property-1", name: "Town flat" }];
   state.loans = {
     on_loan_quantity: 0,
     available_quantity: 1,
@@ -152,13 +152,13 @@ describe("ItemDetailPage", () => {
       "Info", "Documents2", "Loans", "History",
     ]);
     expect(screen.getByRole("tab", { name: "Info" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("About this item")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Item details" })).toBeInTheDocument();
     expect(screen.getByText("storage offer")).toBeInTheDocument();
     expect(screen.queryByText("documents panel")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Documents/ }));
     expect(screen.getByText("documents panel")).toBeInTheDocument();
-    expect(screen.queryByText("About this item")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Item details" })).not.toBeInTheDocument();
     expect(screen.getByTestId("search")).toHaveTextContent("?tab=documents");
     expect(screen.getByRole("tabpanel")).toHaveAccessibleName(/Documents/);
 
@@ -182,10 +182,12 @@ describe("ItemDetailPage", () => {
     expect(screen.queryByText("storage offer")).not.toBeInTheDocument();
   });
 
-  it("shows the name, where the item lives and that it is here, with Move and Lend", async () => {
+  it("shows the name beside the photo and one place row with Move and Lend", async () => {
     renderPage("/items/item-1?from=%2Fitems%3Fq%3Ddrill&from_label=Items");
-    expect(screen.getByRole("heading", { level: 1, name: "Hammer drill" })).toBeVisible();
-    expect(screen.getByText("1 piece · Tools · Makita HP-2")).toBeVisible();
+    const photos = screen.getByTestId("item-photos");
+    expect(within(photos).getByRole("heading", { level: 1, name: "Hammer drill" })).toBeVisible();
+    expect(within(photos).getByText("1 piece · Tools · Makita HP-2")).toBeVisible();
+    expect(within(photos).getByRole("button", { name: "Manage photos" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Back to Items" })).toHaveAttribute(
       "href", "/items?q=drill",
     );
@@ -193,15 +195,19 @@ describe("ItemDetailPage", () => {
       "href", expect.stringMatching(/^\/items\/item-1\/edit\?from=/),
     );
 
-    const card = screen.getByRole("region", { name: "Place and availability" });
-    expect(card).toHaveTextContent("Lives in");
-    expect(card).toHaveTextContent("Workshop");
-    expect(card).toHaveTextContent("Right now");
-    expect(card).toHaveTextContent("Here");
+    const place = screen.getByRole("region", { name: "Place and availability" });
+    expect(within(place).getByRole("link", { name: "Workshop" })).toHaveAttribute(
+      "href", "/rooms/room-1",
+    );
+    // No labels and no "Here": an item that is not lent says nothing about loans.
+    expect(place).not.toHaveTextContent("Lives in");
+    expect(place).not.toHaveTextContent("Right now");
+    expect(place).not.toHaveTextContent("Here");
+    expect(place).not.toHaveTextContent("on loan");
 
-    await userEvent.click(screen.getByRole("button", { name: "Move" }));
+    await userEvent.click(within(place).getByRole("button", { name: "Move" }));
     expect(screen.getByText("move dialog for Hammer drill (item-1)")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Lend" }));
+    await userEvent.click(within(place).getByRole("button", { name: "Lend" }));
     expect(screen.getByText("lend dialog")).toBeVisible();
 
     // Opening the item is remembered on this device for the Recent order.
@@ -210,7 +216,31 @@ describe("ItemDetailPage", () => {
     ]);
   });
 
-  it("says who has the item and returns it from the same card", async () => {
+  it("names the property in the place row only when the household has several", () => {
+    state.item = {
+      ...baseItem,
+      household: { id: "house-1", name: "Our household" },
+      property: { id: "property-1", name: "Town flat" },
+    };
+    const one = renderPage();
+    const single = screen.getByTestId("item-location-row");
+    expect(single).toHaveTextContent("Workshop");
+    expect(single).not.toHaveTextContent("Town flat");
+    expect(single).not.toHaveTextContent("Our household");
+    one.unmount();
+
+    state.properties = [
+      { id: "property-1", name: "Town flat" },
+      { id: "property-2", name: "Summer house" },
+    ];
+    renderPage();
+    const several = screen.getByTestId("item-location-row");
+    expect(several).toHaveTextContent("Town flat");
+    expect(several).toHaveTextContent("Workshop");
+    expect(several).not.toHaveTextContent("Our household");
+  });
+
+  it("says who the item is on loan to and returns it from the same place", async () => {
     state.item = { ...baseItem, on_loan_quantity: 1 };
     state.loans = {
       on_loan_quantity: 1,
@@ -219,14 +249,43 @@ describe("ItemDetailPage", () => {
       outstanding_loan_count: 1,
     };
     renderPage();
-    const card = screen.getByRole("region", { name: "Place and availability" });
-    expect(card).toHaveTextContent("With Mohsen");
-    expect(card).not.toHaveTextContent("Here");
+    const place = screen.getByRole("region", { name: "Place and availability" });
+    expect(place).toHaveTextContent("On loan to Mohsen");
+    // Nothing is left to lend, so only Move stays beside the place.
+    expect(screen.getByRole("button", { name: "Move" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Lend" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Loans/ })).toHaveTextContent("Loans1");
 
     await userEvent.click(screen.getByRole("button", { name: "Return" }));
     expect(screen.getByText("return dialog for Mohsen")).toBeVisible();
+  });
+
+  it("keeps Lend beside the place while some units are still here", () => {
+    state.item = { ...baseItem, quantity: 3, on_loan_quantity: 1 };
+    state.loans = {
+      on_loan_quantity: 1,
+      available_quantity: 2,
+      loans: [{ ...loan, quantity: 1 }],
+      outstanding_loan_count: 1,
+    };
+    renderPage();
+    const place = screen.getByRole("region", { name: "Place and availability" });
+    expect(place).toHaveTextContent("1 of 3 on loan to Mohsen");
+    expect(place).toHaveTextContent("owned 3 · here 2 · on loan 1");
+    expect(within(place).getByRole("button", { name: "Lend" })).toBeEnabled();
+  });
+
+  it("shows Condition only when one is recorded", () => {
+    const recorded = renderPage();
+    expect(screen.getByText("Condition")).toBeVisible();
+    expect(screen.getByText("Good")).toBeVisible();
+    recorded.unmount();
+
+    state.item = { ...baseItem, condition: "unknown" };
+    renderPage();
+    expect(screen.getByText("Quantity")).toBeVisible();
+    expect(screen.queryByText("Condition")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not set")).not.toBeInTheDocument();
   });
 
   it("reads Close in the side panel", () => {

@@ -6,10 +6,12 @@ focused on the essentials.
 
 ## Item create/edit
 
-The first card contains only what is needed to add an item:
+The heading is short: **Add item** or **Edit item**, with no instructions under
+it. (Duplicate keeps one line that says what is copied.) The first card has no
+heading. It contains only what is needed to add an item:
 
 1. name;
-2. quantity and condition;
+2. quantity;
 3. the place, including the contextual place supplied by **Add items**. The
    place is one line (home › room › storage place) with **Change**. It opens the
    property, room and storage-location fields. It starts open when no room is
@@ -20,12 +22,21 @@ while the form scrolls, above the bottom bar and the keyboard. On a wide desktop
 screen (1200 px and more) the new and edit forms open in the side panel, next
 to the page they were opened from.
 
-Brand, model, serial number, description, category and tags are grouped in one
-optional **Identity & organisation** section. Purchase and Warranty are separate
-optional cards stacked below it at every viewport width. If an older value exists,
-a read-only **Earlier estimate** card links to Insurance instead of offering
-current-value editing. All optional cards start collapsed and expand in place, so
-purchase details get the full form width instead of a narrow desktop side column.
+Brand, model, serial number, description, condition, category and tags are
+grouped in one optional **Item details** section (before issue #3: "Identity &
+organisation", with Condition in the first card). Purchase and Warranty are
+separate optional cards stacked below it at every viewport width. If an older
+value exists, a read-only **Earlier estimate** card links to Insurance instead
+of offering current-value editing. All optional cards start collapsed and
+expand in place, so purchase details get the full form width instead of a
+narrow desktop side column. The item page uses the same names for its cards:
+**Item details**, **Purchase** and **Warranty**.
+
+**Condition** can be left empty. Its first choice is **Not set**, and a new
+item starts there. An item without a condition is stored as `unknown`; the
+database column did not change. The item page shows a Condition row only when
+one is recorded. Items made before this change were stored as "Good" by
+default, so they still show "Good" until someone clears it.
 
 ![Edit form, collapsed optional sections](walkthrough/simplification2/07-after-item-form.png)
 
@@ -33,11 +44,13 @@ The screenshots in this file are older screens. The form and the item page are
 now one narrow column, and the item page has tabs.
 
 Each optional card shows a compact summary before expansion, such as
-`Shared purchase · receipt linked`, `$50 per unit · $50 for 1 unit`,
-`Stanley · ends 2028-02-01`, or `No warranty recorded`. Collapsed fields remain in
+`Stanley Pro-Stack · Good condition · Tools`, `Shared purchase · receipt linked`,
+`$50 per unit · $50 for 1 unit` or `Stanley · ends 2028-02-01`. An empty card
+says `No item details recorded.`, `No purchase recorded.` or
+`No warranty recorded.` Collapsed fields remain in
 React state and are still submitted, so changing only the name does not clear:
 
-- brand/model/serial/description/category/tags;
+- brand/model/serial/description/condition/category/tags;
 - shared purchase membership, original transaction total, receipt link or
   unknown/not-applicable purchase status;
 - an earlier estimate, which remains read-only and is preserved by omitting all
@@ -169,3 +182,117 @@ domain list.
 - Technical image provenance is available on demand rather than removed.
 - Actual item photographs remain separate from reference/AI display images and
   document attachments.
+
+## Easier to scan (issue #3)
+
+Done on 29 Nov 2026. The item page and the item form were made shorter to read.
+The data model did not change, and there is no migration.
+
+### What changed
+
+| Place | Before | Now |
+| --- | --- | --- |
+| Item page, top | name; "Lives in / Right now" card; photo strip under it | cover photo beside the name and quantity; one place row; a loan line only while units are lent |
+| Photo | 96 px thumbnails in a strip | one cover tile: 112 px on a phone, 128 px on wider screens, 96 px on a 320 px screen. A tap opens the photos full screen |
+| Photo management | add tile in the strip, the rest under "Manage photos" | all under "Manage photos": thumbnails, add, order, cover, delete, image source. Without any image the tile beside the name adds the first photo |
+| Place | "Lives in" card with household › property › room › place | pin, room › place, **Move** and **Lend**. The property comes first only when the household has more than one |
+| Loan | "Right now": "With Mohsen" or "Here" | "On loan to Mohsen", with quantities for a part loan, and Return. Nothing when no unit is lent |
+| Lend | shown, and disabled when nothing was left | shown beside Move only while a unit is here |
+| Info tab | "About this item"; "1 · Good" in the Quantity row | "Item details"; Quantity alone; a Condition row only when one is recorded |
+| Form heading | the item name or "Add something to your home", with a paragraph | "Edit item" or "Add item", no paragraph |
+| Form, first card | "The essentials" with a paragraph; name, quantity, condition, place | no heading; name, quantity, place |
+| Form sections | "Identity & organisation" | "Item details", with Condition in it. First choice "Not set" |
+| Empty summaries | three different sentences | "No item details recorded." / "No purchase recorded." / "No warranty recorded." |
+
+### Condition
+
+- A new item has no condition. This is also true for items made by imports, by
+  the assistant and by quick add: the API default changed from `good` to
+  `unknown`.
+- Saved values are kept. Editing another field does not change the condition.
+- Items made before this change have "Good", because that was the default. The
+  item page shows it until someone picks "Not set".
+- The web search for a value estimate no longer adds "unknown condition" to
+  its words.
+
+### Save bar
+
+Two faults were found and fixed. Both were on `main` before this change.
+
+1. **A field that got the focus could stop under the Save bar.** Seen with the
+   Tab key on desktop: up to 41 px of a 44 px field was covered (Brand, Model,
+   Condition, Purchase notes, warranty dates). The page now keeps more room at
+   the bottom while the Save bar is there, and so does the item panel.
+2. **With the phone keyboard open, the first tap on Save did nothing.** Found
+   in Mobile Safari on the iOS Simulator, after typing in the last field. The
+   tap took the focus from the field, the keyboard began to close, the bar
+   moved, and the tap was lost. A tap on the Save bar now leaves the focus in
+   the field, as it already did for a phone held sideways.
+
+Scrolling the last section to the end was already right: it ends 20 px above
+the Save bar on every profile below. A test now holds that.
+
+### Checks
+
+| Check | Result |
+| --- | --- |
+| Web type check and production build | clean |
+| Web unit tests | 90 files, 733 tests, all pass |
+| API tests (PostgreSQL) | 944 pass, 1 skipped, 2 fail. The 2 are in `test_actual_inventory.py` and fail on `main` too |
+| Ruff | clean |
+| End-to-end, desktop Chrome, each of the 56 files on a fresh database | 233 tests: 197 pass, 28 skipped, 8 fail in the first pass. See below |
+| The 11 files that touch the item page or form, on the final build | 65 of 65 pass |
+| Issue checks on seven device profiles (see below) | 28 of 28 pass |
+| Real Mobile Safari on the iOS Simulator, two iPhones | 10 of 10 pass |
+
+The 8 end-to-end failures of the first pass:
+
+- 2 in `touch-targets.spec.ts`: a small link in the Documents tab ("Confirm the
+  exact model to unlock it"), shown when online manual search is set up. It
+  fails on `main` too. It was made 44 px high here, and the file now passes.
+- 1 in `inventory-review.spec.ts` and 1 in `release-stabilisation.spec.ts`:
+  they fail the same way on `main`. Not changed here.
+- 1 in `navigation.spec.ts` (the Close button of Add items): failed once here
+  and once on `main`, and passed on the final build. Not changed here.
+- 2 in `assistant-unified-capture.spec.ts`: failed while other checks ran at
+  the same time. The file passed alone (35 of 35), as it does on `main`.
+- 1 in `voice.spec.ts`: fails right after the stack starts and passes on the
+  next run.
+
+Device profiles, production build behind nginx:
+
+| Profile | Engine | Cover | Notes |
+| --- | --- | --- | --- |
+| Desktop 1440 × 900 (item panel) | Chrome | 128 px | Move and Lend beside the place |
+| Desktop 1000 × 800 | Chrome | 128 px | place row 44 px high |
+| Pixel 7 | Chrome | 112 px | 44 px buttons, under a long place |
+| iPhone 13 | Chrome | 112 px | same |
+| iPhone 15 | WebKit | 112 px | same |
+| iPhone SE (320 × 568) | WebKit | 96 px | same |
+| Desktop 1440 × 900 | WebKit | 128 px | as Chrome |
+
+Each profile checked: photo beside the name, the place row, the lightbox,
+"Manage photos", three loan states, the form headings, clearing Condition, and
+the last section above the Save bar. No page was wider than the screen.
+
+iOS Simulator, real Mobile Safari, real touches and the real keyboard (an
+Xcode UI test, kept outside the repository):
+
+- iPhone 17, iOS 27.0, 402 × 874 points.
+- iPhone SE (3rd generation), iOS 26.5, 375 × 667 points.
+
+On both: the photo and place layout, the lightbox and "Manage photos", a full
+loan, a part loan and two borrowers, the last field above the Save bar with
+and without the keyboard, Save on the first tap with the keyboard open, and
+clearing Condition in the native picker.
+
+### Not checked
+
+- No phone in the hand. The Simulator has no camera, so taking a photo from
+  the tile was not tried there; the tile and its two buttons were.
+- The installed app (Home Screen icon) was not run for this change.
+- Android was checked only as the Pixel 7 profile in desktop Chrome, not on
+  the Android emulator.
+- A household with several properties was checked in a unit test only.
+- The walkthrough screenshots in `docs/walkthrough/` were not made again. They
+  show the older screens.
