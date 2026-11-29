@@ -241,7 +241,7 @@ test("inventory grid and compact list fit complete actual photos without croppin
   });
 });
 
-test("reference and AI images stay inside the same cover tile", async ({
+test("reference and AI images stay inside the same cover tile and open full size", async ({
   page,
   request,
 }) => {
@@ -398,6 +398,41 @@ test("reference and AI images stay inside the same cover tile", async ({
           fullPage: false,
         });
       }
+
+      // Without a photograph, the tile opens this image full size, under its own name.
+      await expect(frame).toHaveAccessibleName(`${variant.label}: view full size`);
+      await frame.click();
+      const viewer = page.getByRole("dialog", { name: `${variant.label} of ${itemName}` });
+      await expect(viewer).toBeVisible();
+      await expect(viewer.getByText(/photograph/i)).toHaveCount(0);
+      const full = viewer.getByAltText(`${itemName} ${variant.label.toLowerCase()}`);
+      await expect
+        .poll(async () =>
+          full.evaluate((element) => {
+            const img = element as HTMLImageElement;
+            return img.complete ? img.naturalWidth : 0;
+          }),
+        )
+        .toBe(variant.width);
+      const fullMetrics = await full.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return {
+          width: box.width,
+          height: box.height,
+          objectFit: window.getComputedStyle(element).objectFit,
+        };
+      });
+      expect(fullMetrics.objectFit).toBe("contain");
+      // Larger than the tile, inside the screen, in its own shape.
+      expect(fullMetrics.width).toBeGreaterThan(frameBox?.width ?? 0);
+      expect(fullMetrics.width).toBeLessThanOrEqual(viewport.width + 0.5);
+      expect(fullMetrics.height).toBeLessThanOrEqual(viewport.height + 0.5);
+      expect(fullMetrics.width / fullMetrics.height).toBeCloseTo(
+        variant.width / variant.height,
+        1,
+      );
+      await viewer.getByRole("button", { name: "Close image viewer" }).click();
+      await expect(viewer).toHaveCount(0);
     }
   }
 });

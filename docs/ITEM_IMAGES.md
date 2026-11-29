@@ -18,7 +18,10 @@ imagery is shown only when no actual photo exists, with an explicit
 follows the same priority. On the item page, the cover photo or the
 representative reference/AI image is one square tile beside the name (112 px on
 a phone, 128 px on wider screens, 96 px on a 320 px screen), with `object-contain`, so nothing is
-cropped. The cover opens the photos full screen. The other thumbnails (96 px),
+cropped. The cover opens the photos full screen. A reference image or AI
+illustration opens full size the same way. The viewer then names it
+(`Reference image of …`, `AI illustration of …`) and never calls it a
+photograph. The other thumbnails (96 px),
 the Add photo tile and the image-source controls (**Find online image**, **Use
 icon**, **Image details**, remove) are behind **Manage photos**; a viewer sees
 the same place as **About the image**. Without any image, the tile beside the

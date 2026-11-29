@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -147,6 +147,10 @@ describe("PhotoGallery", () => {
 
     await userEvent.click(cover);
     expect(screen.getByRole("dialog")).toBeVisible();
+    // Closing the viewer gives the focus back to the cover.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(cover).toHaveFocus();
   });
 
   it("keeps adding, reordering, cover, delete and the image source behind Manage photos", async () => {
@@ -179,7 +183,7 @@ describe("PhotoGallery", () => {
     expect(screen.getByRole("button", { name: "Delete photograph" })).toBeEnabled();
   });
 
-  it("fits a representative image inside the cover tile and adds photographs under Manage photos", async () => {
+  it("fits a reference image inside the cover tile and adds photographs under Manage photos", async () => {
     renderGallery(baseItem, reference);
     const image = screen.getByRole("img", { name: /Reference image/i });
     expect(image).toHaveClass("object-contain");
@@ -190,5 +194,52 @@ describe("PhotoGallery", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Manage photos" }));
     expect(screen.getAllByRole("button", { name: "Take a photo" })).toHaveLength(1);
+  });
+
+  it("opens a reference image full size under its own name when the item has no photograph", async () => {
+    // A viewer can open it too: it needs no write access.
+    access.canWrite = false;
+    renderGallery(baseItem, reference);
+    const cover = screen.getByRole("button", { name: "Reference image: view full size" });
+    expect(cover).toHaveClass("cursor-zoom-in");
+    expect(cover.querySelector("img")).toHaveAttribute("src", reference.thumbnail_url);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await userEvent.click(cover);
+    const viewer = screen.getByRole("dialog", { name: "Reference image of Heavy drill" });
+    const full = within(viewer).getByRole("img", { name: "Heavy drill reference image" });
+    expect(full).toHaveAttribute("src", reference.url);
+    expect(full).toHaveClass("object-contain", "bg-white");
+    expect(within(viewer).getByText("Reference image")).toBeVisible();
+    // It is one image, and it is never called a photograph.
+    expect(viewer).not.toHaveTextContent(/photograph/i);
+    expect(within(viewer).queryByRole("button", { name: /photograph/i })).not.toBeInTheDocument();
+
+    await userEvent.click(within(viewer).getByRole("button", { name: "Close image viewer" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // With the keyboard: Enter opens it, Escape closes it, and the focus is back on the tile.
+    cover.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Reference image of Heavy drill" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(cover).toHaveFocus();
+  });
+
+  it("opens an AI illustration the same way, without the white canvas", async () => {
+    renderGallery(baseItem, { ...reference, id: "image-ai", source_type: "ai", label: "AI illustration" });
+    await userEvent.click(screen.getByRole("button", { name: "AI illustration: view full size" }));
+    const viewer = screen.getByRole("dialog", { name: "AI illustration of Heavy drill" });
+    expect(within(viewer).getByRole("img", { name: "Heavy drill ai illustration" })).not.toHaveClass(
+      "bg-white",
+    );
+  });
+
+  it("shows the photograph, not the reference image, once the item has one", async () => {
+    renderGallery({ ...baseItem, photos: [photo], primary_photo: photo }, reference);
+    expect(screen.queryByRole("button", { name: /Reference image/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "View photograph 1" }));
+    expect(screen.getByRole("dialog", { name: "Photographs of Heavy drill" })).toBeVisible();
   });
 });

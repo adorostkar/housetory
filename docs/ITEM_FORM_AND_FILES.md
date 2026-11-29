@@ -193,7 +193,7 @@ The data model did not change, and there is no migration.
 | Place | Before | Now |
 | --- | --- | --- |
 | Item page, top | name; "Lives in / Right now" card; photo strip under it | cover photo beside the name and quantity; one place row; a loan line only while units are lent |
-| Photo | 96 px thumbnails in a strip | one cover tile: 112 px on a phone, 128 px on wider screens, 96 px on a 320 px screen. A tap opens the photos full screen |
+| Photo | 96 px thumbnails in a strip | one cover tile: 112 px on a phone, 128 px on wider screens, 96 px on a 320 px screen. A tap opens the photos full screen. A reference image or AI illustration opens full size too, named as what it is |
 | Photo management | add tile in the strip, the rest under "Manage photos" | all under "Manage photos": thumbnails, add, order, cover, delete, image source. Without any image the tile beside the name adds the first photo |
 | Place | "Lives in" card with household › property › room › place | pin, room › place, **Move** and **Lend**. The property comes first only when the household has more than one |
 | Loan | "Right now": "With Mohsen" or "Here" | "On loan to Mohsen", with quantities for a part loan, and Return. Nothing when no unit is lent |
@@ -286,6 +286,39 @@ loan, a part loan and two borrowers, the last field above the Save bar with
 and without the keyboard, Save on the first tap with the keyboard open, and
 clearing Condition in the native picker.
 
+### After the review of the pull request
+
+One point was raised: a reference image beside the name could not be opened. A
+photo opened full screen, but the reference image was a plain tile. An item
+that has only a reference image is common (an item added from a product link).
+
+- The tile is now a button, "Reference image: view full size" (or "AI
+  illustration: …"). It opens the image in the same viewer as a photo.
+- The viewer names it "Reference image of …" and never says "photograph".
+  There is one image, so there are no next and previous buttons. A reference
+  image stands on white there too.
+- When the viewer closes, the focus goes back to the tile that opened it. This
+  is also true for the photo cover now; before, the focus was lost.
+- A viewer (read-only member) can open it too.
+
+Checks for this point, on the final code:
+
+| Check | Result |
+| --- | --- |
+| Web type check and production build | clean |
+| Web unit tests | 90 files, 736 tests, all pass (3 new for the reference image) |
+| End-to-end, 6 files that touch the item page, each on a fresh database | 34 of 34 pass |
+| Reference-only item on five profiles (WebKit iPhone 15, iPhone SE, desktop; Chrome Pixel 7, desktop) | 5 of 5 pass |
+| Real Mobile Safari, iOS Simulator, iPhone 17 (iOS 27.0), a stored reference image | pass: tile 112 pt, opened image 370 pt wide, closes back to the item |
+
+The API did not change in this step, so its tests were not run again.
+
+One more finding from the touch audit, not changed here: on the Review page
+the item name in a suggestion is a link 17 px high. The audit reports it only
+in some runs (2 of 4 here, 1 of 6 on `main`), because the suggestions do not
+always arrive before the audit looks. It fails three tests of
+`touch-targets.spec.ts` when it shows.
+
 ### Not checked
 
 - No phone in the hand. The Simulator has no camera, so taking a photo from
@@ -294,5 +327,8 @@ clearing Condition in the native picker.
 - Android was checked only as the Pixel 7 profile in desktop Chrome, not on
   the Android emulator.
 - A household with several properties was checked in a unit test only.
+- The reference image in the Simulator was put into the test database by hand,
+  because the online image search needs a provider. The search itself was not
+  run.
 - The walkthrough screenshots in `docs/walkthrough/` were not made again. They
   show the older screens.

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, Star, Trash2 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { CategoryIcon } from "@/components/category-icon";
@@ -25,7 +25,9 @@ const manageButton =
 
 /**
  * The cover photograph beside the item's title. A tap opens the photographs
- * full screen. Without any image, the tile adds the first photograph. The
+ * full screen. A reference image or AI illustration that stands for an item
+ * without a photograph opens the same way, under its own name. Without any
+ * image, the tile adds the first photograph. The
  * other thumbnails, adding, reordering, the cover, deleting and anything passed
  * as `children` (the image source) sit behind "Manage photos".
  */
@@ -150,6 +152,17 @@ export function PhotoGallery({
     reorder.mutate(ordered.map((photo) => photo.id));
   };
   const cover = item.photos[0] ?? null;
+  // Without a photograph, the reference image or AI illustration stands for the item.
+  // It opens full size like a photograph, under its own name.
+  const standIn = cover ? null : (representative ?? null);
+  const standInUrl = standIn?.url ?? null;
+  const standInThumbnail = standIn?.thumbnail_url ?? standInUrl;
+  const standInId = standIn?.id ?? "representative";
+  const standInImages = useMemo(
+    () =>
+      standInUrl ? [{ id: standInId, url: standInUrl, thumbnail_url: standInThumbnail ?? standInUrl }] : [],
+    [standInId, standInUrl, standInThumbnail],
+  );
   const activeIsCover = Boolean(active && cover && active.id === cover.id);
   const atLimit = item.photos.length >= 20;
 
@@ -160,6 +173,8 @@ export function PhotoGallery({
   const coverTile = cn(tile, "size-24 min-[360px]:size-28 sm:size-32");
   const stripTile = cn(tile, "size-24");
   const tileImage = "max-h-full max-w-full object-contain";
+  const coverButton =
+    "cursor-zoom-in border-border/75 transition-[border-color] hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
   // Without a photograph or another image, the tile beside the title adds the first one.
   const coverAdds = canWrite && item.photos.length === 0 && !representative?.url;
   const stripAdds = canWrite && !atLimit && !coverAdds;
@@ -210,10 +225,7 @@ export function PhotoGallery({
               setActiveId(cover.id);
               setLightboxOpen(true);
             }}
-            className={cn(
-              coverTile,
-              "cursor-zoom-in border-border/75 transition-[border-color] hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-            )}
+            className={cn(coverTile, coverButton)}
             aria-label={
               item.photos.length > 1
                 ? `View photograph 1 of ${item.photos.length}`
@@ -230,24 +242,23 @@ export function PhotoGallery({
               </span>
             )}
           </button>
-        ) : representative?.url ? (
-          <div
+        ) : standIn && standInUrl ? (
+          <button
+            type="button"
             data-testid="item-cover"
-            className={cn(
-              coverTile,
-              "border-border/75",
-              representative.source_type === "reference" && "bg-white",
-            )}
+            onClick={() => setLightboxOpen(true)}
+            className={cn(coverTile, coverButton, standIn.source_type === "reference" && "bg-white")}
+            aria-label={`${standIn.label}: view full size`}
           >
             <img
-              src={representative.thumbnail_url ?? representative.url}
-              alt={`${item.name} ${representative.label.toLowerCase()}`}
+              src={standInThumbnail ?? standInUrl}
+              alt={`${item.name} ${standIn.label.toLowerCase()}`}
               className={tileImage}
             />
             <span className="absolute inset-x-0 bottom-0 truncate bg-background/85 px-1.5 py-0.5 text-center text-2xs text-muted-foreground backdrop-blur-sm">
-              {representative.label}
+              {standIn.label}
             </span>
-          </div>
+          </button>
         ) : coverAdds ? (
           addTile(coverTile, true)
         ) : (
@@ -370,14 +381,26 @@ export function PhotoGallery({
         </div>
       )}
 
-      <PhotoLightbox
-        open={lightboxOpen}
-        onOpenChange={setLightboxOpen}
-        photos={item.photos}
-        initialPhotoId={active?.id ?? null}
-        onPhotoChange={setActiveId}
-        itemName={item.name}
-      />
+      {standIn ? (
+        <PhotoLightbox
+          open={lightboxOpen}
+          onOpenChange={setLightboxOpen}
+          photos={standInImages}
+          initialPhotoId={standInId}
+          itemName={item.name}
+          imageLabel={standIn.label}
+          onWhite={standIn.source_type === "reference"}
+        />
+      ) : (
+        <PhotoLightbox
+          open={lightboxOpen}
+          onOpenChange={setLightboxOpen}
+          photos={item.photos}
+          initialPhotoId={active?.id ?? null}
+          onPhotoChange={setActiveId}
+          itemName={item.name}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(photoToDelete)}

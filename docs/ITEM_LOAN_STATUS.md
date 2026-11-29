@@ -54,7 +54,8 @@ on wider screens, 96 px on a 320 px screen):
 
 - with photos, the tile is the cover. A tap opens the photos full screen (the
   lightbox). A small “+N” says how many more there are;
-- without a photo, the tile shows the reference image, or it is the **Add
+- without a photo, the tile shows the reference image, and a tap opens that
+  image full size under its own name. Without any image it is the **Add
   photo** tile with a camera button and a library button. A viewer sees “No
   photograph yet”;
 - **Manage photos** opens the row of thumbnails with the Add photo tile, the
