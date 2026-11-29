@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as React from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useNavigate } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { AddItemsProvider } from "@/components/add-items";
 import { api, ApiError } from "@/lib/api";
@@ -359,6 +359,109 @@ describe("AssistantPage", () => {
     expect(await screen.findByText("Connect the meter in series.")).toBeVisible();
   });
 
+  it("shows the picture and the item of a picture proposal, and saves nothing before Apply", async () => {
+    const proposal = {
+      id: "picture-1", kind: "attach_item_image", state: "ready", scope_label: "Home",
+      targets: [{ id: "item-drill", name: "Heavy drill" }], destination: null,
+      before: { image: "a reference image" },
+      changes: {
+        item_id: "item-drill", image_id: "image-9",
+        thumbnail_url: "/api/v1/item-images/image-9/thumbnail",
+        source_name: "shop.example", source_page_url: "https://shop.example/p/1",
+      },
+    };
+    const run = {
+      id: "run-picture", parent_id: null, household_id: "house-1", property_id: null,
+      query: "Add photo from this link to the item", state: "awaiting_approval", generation: 1,
+      message: "The picture is ready to check.", answer: "The picture is ready to check.",
+      steps: [{
+        call: { name: "attach_item_image_from_link", arguments: { item_id: "item-drill" } },
+        result: { summary: "Picture ready.", references: [], proposal },
+      }],
+      model_calls: 2, max_model_calls: 8, can_retry: false, worker_available: null,
+    };
+    vi.mocked(createToolRun).mockResolvedValue(run);
+    vi.mocked(api.post).mockReset().mockResolvedValue({ message: "Added the picture to Heavy drill." });
+    renderPage("/assistant", { id: "picture", text: run.query });
+    const card = await screen.findByLabelText("Action review");
+    // The picture, the item it is for, where it is from and what it replaces.
+    expect(within(card).getByRole("img", { name: "The picture for Heavy drill" }))
+      .toHaveAttribute("src", proposal.changes.thumbnail_url);
+    expect(within(card).getByRole("link", { name: "Heavy drill" })).toHaveAttribute("href", "/items/item-drill");
+    expect(within(card).getByRole("link", { name: "shop.example" }))
+      .toHaveAttribute("href", "https://shop.example/p/1");
+    expect(card).toHaveTextContent("a reference image on the item");
+    expect(card).toHaveTextContent("Nothing is saved before that.");
+    // Nothing to edit: the picture is applied or cancelled.
+    expect(within(card).queryByRole("button", { name: /Edit/ })).not.toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Cancel proposal" })).toBeEnabled();
+    expect(api.post).not.toHaveBeenCalled();
+    await userEvent.click(within(card).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(
+      "/assistant/actions/proposals/picture-1/apply", expect.anything(), expect.anything(),
+    ));
+    expect(await within(card).findByText("Added the picture to Heavy drill.")).toBeVisible();
+  });
+
+  it.each([
+    ["Product picture (shown as a reference image)", "/items/item-drill/image/upload", "file"],
+    ["My own photo of this item", "/items/item-drill/photos", "files"],
+  ])("puts a pasted image on the item of the page only after a confirmation: %s", async (kind, path, field) => {
+    const user = userEvent.setup();
+    // The test browser cannot make a preview address for a file, so one is stood in.
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = vi.fn(() => "blob:pasted");
+    URL.revokeObjectURL = vi.fn();
+    onTestFinished(() => {
+      URL.createObjectURL = original.create;
+      URL.revokeObjectURL = original.revoke;
+    });
+    function ItemPage() {
+      useRegisterAssistantPageContext([{ kind: "item", id: item.id, name: item.name }]);
+      return <AssistantPage embedded onInitialRequestHandled={() => undefined} />;
+    }
+    vi.mocked(api.postForm).mockResolvedValue({});
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[`/items/${item.id}`]}>
+          <SearchSessionProvider>
+            <AssistantConversationProvider>
+              <AddItemsProvider><ItemPage /></AddItemsProvider>
+            </AssistantConversationProvider>
+          </SearchSessionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const input = await screen.findByRole("textbox", { name: "Ask the Housetory assistant" });
+    const pasted = new File(["png"], "copied.png", { type: "image/png" });
+    fireEvent.paste(input, { clipboardData: { files: [pasted] } });
+    await user.click(await screen.findByRole("radio", { name: `Picture for ${item.name}` }));
+    await user.click(screen.getByRole("button", { name: "Send question" }));
+
+    // The picture and the item are shown first. Nothing is sent yet.
+    const confirm = await screen.findByRole("group", { name: "Confirm the picture for this item" });
+    expect(within(confirm).getByRole("img", { name: `The picture that will be added to ${item.name}` }))
+      .toHaveAttribute("src", "blob:pasted");
+    expect(within(confirm).getByRole("link", { name: item.name })).toHaveAttribute("href", `/items/${item.id}`);
+    expect(api.postForm).not.toHaveBeenCalled();
+
+    // Cancel: nothing is saved, and the image is still attached.
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group", { name: "Confirm the picture for this item" })).not.toBeInTheDocument();
+    expect(api.postForm).not.toHaveBeenCalled();
+    expect(screen.getByText("copied.png")).toBeVisible();
+
+    // Confirm: saved on that item, as the kind the user chose.
+    await user.click(screen.getByRole("button", { name: "Send question" }));
+    const again = await screen.findByRole("group", { name: "Confirm the picture for this item" });
+    await user.click(within(again).getByRole("radio", { name: kind }));
+    await user.click(within(again).getByRole("button", { name: "Add picture" }));
+    await waitFor(() => expect(api.postForm).toHaveBeenCalledWith(path, expect.any(FormData)));
+    expect((vi.mocked(api.postForm).mock.calls[0]?.[1] as FormData).get(field)).toBeInstanceOf(File);
+    await waitFor(() => expect(screen.queryByText("copied.png")).not.toBeInTheDocument());
+    expect(createToolRun).not.toHaveBeenCalled();
+  });
+
   it("shows a prepared proposal only when the request has ended, and says that work goes on", async () => {
     const proposal = {
       id: "identity-1", kind: "confirm_manual_identity", state: "ready", scope_label: "Home",
@@ -612,33 +715,6 @@ describe("AssistantPage", () => {
     expect(screen.getByText(/AI worker is unavailable/)).toBeVisible();
     expect(createToolRun).not.toHaveBeenCalled();
     expect(api.post).not.toHaveBeenCalled();
-  });
-
-  it("refreshes the item once when the assistant has put a picture on it", async () => {
-    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
-    const run = {
-      id: "picture-run", parent_id: null, household_id: "house-1", property_id: null,
-      query: "Add photo from this link to the item", state: "completed", generation: 1,
-      steps: [{
-        call: { name: "attach_item_image_from_link", arguments: { item_id: "item-7" } },
-        result: { summary: "Saved.", references: [] },
-      }],
-      message: "Done.", answer: "The picture is on the item.", model_calls: 2, max_model_calls: 8,
-      can_retry: false, worker_available: true,
-    };
-    vi.mocked(api.get).mockImplementation(async (path) => {
-      if (path.startsWith("/assistant/runs")) return [run];
-      if (path.startsWith("/search/scopes")) return { items: [] };
-      if (path.startsWith("/auth/session")) return sessionState;
-      return aiStatus;
-    });
-    renderPage("/assistant");
-    expect(await screen.findByText("Add photo from this link to the item")).toBeVisible();
-    const refreshed = () => invalidate.mock.calls.filter(
-      ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(["item", "item-7"]),
-    ).length;
-    await waitFor(() => expect(refreshed()).toBe(1));
-    invalidate.mockRestore();
   });
 
   it("sends a typed message to the running request, and a typed stop ends it", async () => {

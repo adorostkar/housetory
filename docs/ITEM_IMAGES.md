@@ -8,7 +8,7 @@ photographs, change inventory facts, or count as a stocktake/evidence observatio
 | Priority | Source | Meaning |
 | --- | --- | --- |
 | 1 | **Actual photo** (`item_photos`) | A user upload of the real unit. May show condition, colour and wear. |
-| 2 | **Reference image** (`item_images`, `reference`) | A downloaded product image with recorded source/provenance: found by the search, or taken from a link the user gave. Not proof of the exact unit or condition. |
+| 2 | **Reference image** (`item_images`, `reference`) | A product image with recorded provenance: found by the search, taken from a link the user gave, or a picture file the user gave. Not proof of the exact unit or condition. |
 | 3 | **Existing AI illustration** (`item_images`, `ai`) | Legacy generated media from before illustration generation was retired. It remains viewable/removable, is not a photo, and never claims the exact model. New generation is not available. |
 | 4 | **Category icon** | A simple Lucide icon based on the item's category when no actual photo or selected reference/AI image exists. |
 
@@ -233,48 +233,68 @@ domain restriction is set, the asset host must remain inside it.
 - If an actual photo is added before or during lookup, the actual photo wins and
   the stale reference result is not attached.
 
-## Picture from a link
+## A picture the user gives
 
-A user can give a link, and the picture behind it becomes the item's reference
-image. The link is a product page or a picture. There is no search and no
+A user can give the picture for an item: the picture behind a link, or a picture
+file. The item then shows it as a reference image. There is no search and no
 ranking here, because the user chose the source. It does not need the Brave key
 or the automatic lookup setting.
 
-There are three ways in:
+The picture is always shown before it is saved. There are four ways in:
 
-- **Add items with a link.** The worker reads the product page for the review.
-  It keeps the links to the product picture, but it downloads nothing yet. After
-  the user adds the item, the job `item_images.from_link` downloads the picture
-  and attaches it.
+- **Add items with a link.** The worker reads the product page and downloads the
+  product picture for the review. The review shows it in a part called **Product
+  picture**. The user can keep it, remove it, or put another picture in its
+  place: choose a file, or paste an image. When the user adds the item, the item
+  gets exactly the picture the review showed. Nothing is fetched after approval.
+  If the page has no usable picture, the review says why, the item can still be
+  added, and the user can give a picture.
 - **Add an item in the assistant with a link.** The same happens. The page is
   read when the user's own message has one link.
-- **Ask the assistant.** For example "add the photo from this link to the item".
-  The tool `attach_item_image_from_link` saves the picture at once. Without a
-  link in the message, it uses the link the item was added from.
+- **Ask the assistant for the picture of a link.** For example "add the photo
+  from this link to the item". The tool `attach_item_image_from_link` downloads
+  the picture and keeps it. It does not change the item. The assistant shows a
+  card with the picture, the item, the source, and what the picture would
+  replace. **Apply** saves it. **Cancel proposal** removes the kept picture, and
+  the item stays as it was. Without a link in the message, the tool uses the
+  link the item was added from.
+- **Attach or paste an image in the assistant, on an item's page.** The image
+  choices then have **Picture for <item name>**. After Send, the picture and the
+  item are shown once more. The user chooses **Product picture** (a reference
+  image) or **My own photo of this item** (a real photo), then **Add picture**
+  or **Cancel**. Nothing is sent before **Add picture**. This is also the way
+  when a link has no usable picture.
 
 Where the picture link is read from, best first: JSON-LD `Product.image`, the
 main picture of an Amazon page (`img#landingImage`), `og:image:secure_url`,
 `og:image`, `twitter:image`, `img[itemprop=image]`, `link rel=image_src`. Up to
-four links are kept. If one cannot be used, the next one is tried.
+four links are kept. A link that is written wrongly is skipped. If one picture
+cannot be used, the next one is tried.
 
 Rules:
 
-- The link must be in the **user's own words**: this request, a message sent
-  while it ran, or one of the last turns. The other allowed source is the link
-  the item was added from. Text from a record, a document or a web page can
-  never give a link. After such text was read in the conversation, only a link
-  in the current message is accepted.
-- The page picture is attached only when the add was about **one item**. With
+- A link is opened only when it is in the **user's own words**: this request, a
+  message sent while it ran, or one of the last turns. The other allowed source
+  is the link the item was added from. Text from a record, a document or a web
+  page can never give a link.
+- The picture of a page is used only when the add is about **one item**. With
   several rows nothing says which row the page shows, so no row gets it.
 - The download is as safe as the search download: public addresses only, pinned
-  connections, limited redirects, size and time. The picture is decoded, must
-  pass the same quality floor, and is stored as a re-encoded private copy.
-- A real photo always comes first. If the item has one, no link picture is added.
-- The picture is labelled **Reference image · from your link**. The stored row
-  has `permission_basis = user_link`, the page link, the picture link and the
-  time. The note says that no license or reuse permission was checked.
-- A lookup never replaces a `user_link` picture by itself. This is true for the
-  automatic lookup for new items and for the lookup for many selected items.
+  connections, limited redirects, size and time. A picture from a link must pass
+  the same quality floor. Every picture is decoded and stored as a re-encoded
+  private copy.
+- A real photo always comes first. If the item has one, no reference picture is
+  added.
+- A picture from a link is labelled **Reference image · from your link**. The
+  stored row has `permission_basis = user_link`, the page link, the picture link
+  and the time. A picture file is labelled **Reference image · added by you**
+  and has `permission_basis = user_file` and no source. Both notes say that no
+  license or reuse permission was checked.
+- A picture that waits for the assistant's card is an `item_images` row with the
+  status `pending`. It is not shown on the item. A newer card for the same item
+  takes the place of one the user has not answered.
+- A lookup never replaces a picture the user gave by itself. This is true for
+  the automatic lookup for new items and for the lookup for many selected items.
   **Change online image** and **Use icon** still work, because the user asks.
 - A shop that blocks automatic reading, or a page without a usable picture,
   gives a clear message. Blocks, logins and paywalls are not worked around.
@@ -353,8 +373,9 @@ state, purchase data and room/container placement are unchanged.
 - legacy illustration key (not written or rendered);
 - source URL/page/publisher, retrieval time;
 - permission basis (`public_web`, `configured_source_policy`,
-  `provider_license`, or `user_link` for a picture from the user's link),
-  provider license name/URL when supplied, and an honest policy/license note;
+  `provider_license`, `user_link` for a picture from the user's link, or
+  `user_file` for a picture file the user gave), provider license name/URL when
+  supplied, and an honest policy/license note;
 - exact-model confirmation, model label, search fingerprint and legacy
   generation prompt/error metadata.
 
@@ -365,8 +386,8 @@ built-in rows by status. The later application simplification stops using the
 generation toggles/cap and pending-preview maintenance without deleting media or
 rewriting deployed migrations. They do not create image rows for existing items,
 delete media, change item/photo IDs, or alter existing provider/task choices.
-Migration `a9c1e3f5b7d2` only allows the new value `user_link` in the permission
-check. It changes no row.
+Migrations `a9c1e3f5b7d2` and `b0d2f4a6c8e3` only allow the new values
+`user_link` and `user_file` in the permission check. They change no row.
 
 ## API summary
 
@@ -381,9 +402,16 @@ check. It changes no row.
 - Retired generation paths (`POST /items/{id}/illustration`,
   `POST /items/{id}/images/{image_id}/accept`, illustration batch actions)
   return `410 feature_retired`.
-- A picture from a link has no route of its own. It comes from the worker job
-  `item_images.from_link` after an item is added from a link, or from the
-  assistant tool `attach_item_image_from_link`.
+- `POST /items/{id}/image/upload` — save a picture file as the item's reference
+  image (`user_file`).
+- `GET /imports/{id}/picture` — the product picture an import shows in its
+  review. `POST /imports/{id}/picture` puts another picture in its place, and
+  `DELETE /imports/{id}/picture` removes it. Both work only while an import from
+  a link waits for review.
+- The assistant tool `attach_item_image_from_link` prepares the proposal
+  `attach_item_image`. It is applied and cancelled through
+  `/assistant/actions/proposals`, like other proposals. Only the tool can
+  prepare it.
 
 ## Verification and limits
 
@@ -410,11 +438,13 @@ download, tiny-original-to-adequate-thumbnail fallback, deceptive 800×800
 metadata over a real 90×90 payload, all-undersized rejection without storage,
 and clean-product-photo preference over tiny banners and specification graphics.
 
-`tests/test_item_image_links.py` covers the picture from a link: the order of
-the picture links of a page, unsafe links dropped, the next picture when one is
-too small, the `user_link` provenance, a real photo first, the job after an
-approved link import, and the assistant tool with a link only from the user's
-own words. It uses fixture pages and opens no real page.
+`tests/test_item_image_links.py` covers a picture the user gives: the order of
+the picture links of a page, unsafe and wrongly written links skipped, the next
+picture when one is too small, the picture in the review of a link import (kept,
+removed, replaced), a link without a usable picture, a real photo first, lookups
+that keep the picture, and the assistant's card (nothing saved before Apply,
+Cancel removes the kept picture, a link only from the user's own words). It uses
+fixture pages and opens no real page.
 
 Vitest covers category-icon/reference/actual card priority, source controls,
 existing AI-media labelling and absence of generation controls. Disposable

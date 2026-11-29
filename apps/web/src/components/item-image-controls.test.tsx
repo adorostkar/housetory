@@ -126,13 +126,16 @@ describe("ItemImageControls", () => {
     expect(api.post).toHaveBeenCalledWith("/items/item-1/image/find", { force: true });
   });
 
-  it("labels a picture from the user's own link without a model match", () => {
-    const linked: ItemImage = { ...baseImage, permission_basis: "user_link", license_name: null };
-    state = { ...baseState, image: linked, selected: linked };
+  it.each([
+    ["user_link", "Reference image · from your link", "Link given by a household member"],
+    ["user_file", "Reference image · added by you", "Picture given by a household member"],
+  ] as const)("labels a picture the user gave without a model match: %s", (basis, label, permission) => {
+    const given: ItemImage = { ...baseImage, permission_basis: basis, license_name: null };
+    state = { ...baseState, image: given, selected: given };
     renderControls();
-    expect(screen.getAllByText("Reference image · from your link").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     expect(screen.queryByText(/exact model/)).not.toBeInTheDocument();
-    expect(screen.getByText("Link given by a household member")).toBeInTheDocument();
+    expect(screen.getByText(permission)).toBeInTheDocument();
   });
 
   it("resets a selected reference or AI image to the category icon", async () => {

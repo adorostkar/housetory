@@ -15,6 +15,7 @@ function sourceNote(image: ItemImage) {
   if (image.source_type === "reference") {
     // The user chose this picture with a link: there is no model match to report.
     if (image.permission_basis === "user_link") return "Reference image · from your link";
+    if (image.permission_basis === "user_file") return "Reference image · added by you";
     return image.exact_model_confirmed
       ? `Reference image${image.model_label ? ` · ${image.model_label}` : ""} · exact model confirmed`
       : "Reference image · exact model not confirmed";
@@ -28,6 +29,7 @@ function permissionLabel(image: ItemImage) {
     configured_source_policy: "Configured source policy",
     provider_license: "Provider license metadata",
     user_link: "Link given by a household member",
+    user_file: "Picture given by a household member",
   };
   return image.permission_basis
     ? labels[image.permission_basis] ?? "Not recorded"

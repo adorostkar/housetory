@@ -7,7 +7,6 @@ import {
   FileText,
   Folder,
   FolderTree,
-  ImageIcon,
   Link2Off,
   MapPin,
   Loader2,
@@ -20,6 +19,7 @@ import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
 import { HierarchyReview } from "@/components/hierarchy-review";
+import { ImportProductPicture } from "@/components/import-product-picture";
 import { ErrorState } from "@/components/error-state";
 import {
   hasImportEntryErrors,
@@ -42,6 +42,7 @@ import {
 } from "@/lib/labels";
 import {
   queryKeys,
+  useCanWrite,
   useCategories,
   useImportBatch,
   useInvalidateInventory,
@@ -227,6 +228,7 @@ export function ImportDetailPage({
   const locationsQuery = useLocations();
   const categoriesQuery = useCategories();
   const invalidate = useInvalidateInventory();
+  const canWrite = useCanWrite();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { getImportReviewDraft, saveImportReviewDraft } = useAssistantDocuments();
@@ -843,13 +845,13 @@ export function ImportDetailPage({
   // The findings of a photo are numbered in the order the server gives them. The
   // number stays the same when another row is skipped.
   const photoReview = !hierarchyMode && typeof batch.metadata.recognition_id === "string";
-  // The server attaches the page's picture only when the link is about one item.
+  // The picture of a product link goes on the item only when the link is about one
+  // item, so it is shown, and can be changed, while that one row still waits.
   const linkPicture =
     batch.status === "review" &&
     batch.entries.length === 1 &&
-    batch.entries[0]?.status === "proposed" &&
-    Array.isArray(batch.metadata.product_image_urls) &&
-    batch.metadata.product_image_urls.length > 0;
+    ["proposed", "failed"].includes(batch.entries[0]?.status ?? "") &&
+    typeof batch.metadata.product_url === "string";
   const findingNumbers = new Map(batch.entries.map((entry, index) => [entry.id, index + 1]));
   const shownEntries = batch.entries.filter(
     (entry) => entry.status !== "skipped" && entry.status !== "rejected",
@@ -1128,13 +1130,11 @@ export function ImportDetailPage({
       )}
 
       {linkPicture && (
-        <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-border/70 bg-secondary/30 px-3.5 py-3 text-2xs leading-relaxed text-muted-foreground">
-          <ImageIcon className="mt-0.5 size-4 shrink-0" />
-          <span>
-            The product picture from the link is added to the item after you add it. It
-            is shown as a reference image, not as your own photo.
-          </span>
-        </div>
+        <ImportProductPicture
+          batch={batch}
+          canWrite={canWrite}
+          onChange={(next) => queryClient.setQueryData(queryKeys.importBatch(batchId), next)}
+        />
       )}
 
       {summary && (

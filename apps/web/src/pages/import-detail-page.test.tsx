@@ -25,7 +25,10 @@ vi.mock("@/lib/assistant-documents", () => ({
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, api: { ...actual.api, get: vi.fn(), post: vi.fn(), put: vi.fn() } };
+  return {
+    ...actual,
+    api: { ...actual.api, get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), postForm: vi.fn() },
+  };
 });
 
 function entry(id: string, name: string, patch: Partial<ImportEntry> = {}): ImportEntry {
@@ -59,7 +62,7 @@ let server: ImportBatchDetail;
 let signedIn = false;
 // Who stores a draft from this browser: the device, and the person when one is signed in.
 const thisWriter = () => writerId(signedIn ? "user-1" : null);
-const session = { authenticated: true, user: { id: "user-1" }, household: { id: "house-1" } };
+const session = { authenticated: true, user: { id: "user-1" }, household: { id: "house-1" }, role: "owner" };
 const localCopies = () => Object.keys(localStorage).filter((key) => key.startsWith("housetory:review-draft:"));
 
 function renderPage({ bar = false, client = new QueryClient({
@@ -97,6 +100,8 @@ beforeEach(() => {
     (path === "/imports/batch-1" ? server : path === "/auth/session" && signedIn ? session : { items: [] }) as never);
   // Like the server: the draft of a waiting row is kept in its proposal. The row stays
   // as it is. A row that no longer waits answers 409.
+  vi.mocked(api.delete).mockReset();
+  vi.mocked(api.postForm).mockReset();
   vi.mocked(api.put).mockReset();
   vi.mocked(api.put).mockImplementation(async (path: string, body?: unknown) => {
     const id = path.split("/").at(-2)!;
@@ -185,19 +190,57 @@ describe("ImportDetailPage review", () => {
     expect(within(row("Ladder")).queryByText("You may already have this")).not.toBeInTheDocument();
   });
 
-  it("says the picture of a product link comes after the item is added, for one item only", async () => {
-    const note = /product picture from the link is added to the item after you add it/;
-    const metadata = { product_url: "https://shop.example/p/1", product_image_urls: ["https://cdn.shop.example/l.jpg"] };
+  it("shows the product picture of a link in the review, and lets it be removed or replaced before the item is added", async () => {
+    signedIn = true;
+    const link = { product_url: "https://shop.example/p/1" };
+    const shown = { origin: "link", source_name: "shop.example", version: "v1" };
+    server = batchOf([entry("e1", "Ladder")], { metadata: { ...link, product_picture: shown } });
+    vi.mocked(api.delete).mockImplementation(async () => {
+      server = { ...server, metadata: link };
+      return server as never;
+    });
+    vi.mocked(api.postForm).mockImplementation(async () => {
+      server = { ...server, metadata: { ...link, product_picture: { origin: "upload", version: "v2" } } };
+      return server as never;
+    });
+    renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    const picture = () => within(block).queryByRole("img", { name: /product picture that will be added/ });
+    // The picture the item would get is in the review, with where it is from.
+    expect(picture()).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v1");
+    expect(block).toHaveTextContent("From shop.example.");
+
+    // Removed: the review says the item is added without a picture.
+    await userEvent.click(await within(block).findByRole("button", { name: "Remove picture" }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/imports/batch-1/picture"));
+    await waitFor(() => expect(picture()).not.toBeInTheDocument());
+    expect(block).toHaveTextContent("The item is added without a picture.");
+
+    // A pasted image takes its place. Text on the clipboard is left alone.
+    fireEvent.paste(block, { clipboardData: { files: [] } });
+    expect(api.postForm).not.toHaveBeenCalled();
+    const pasted = new File(["png"], "copied.png", { type: "image/png" });
+    fireEvent.paste(block, { clipboardData: { files: [pasted] } });
+    await waitFor(() => expect(api.postForm).toHaveBeenCalledWith("/imports/batch-1/picture", expect.any(FormData)));
+    expect((vi.mocked(api.postForm).mock.calls[0]?.[1] as FormData).get("file")).toBe(pasted);
+    await waitFor(() => expect(picture()).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    expect(block).toHaveTextContent("The picture you gave.");
+  });
+
+  it("offers a picture for a link without one, and shows no picture part for several rows", async () => {
+    signedIn = true;
+    const metadata = { product_url: "https://shop.example/p/1", product_picture_note: "The page shows no product picture." };
     server = batchOf([entry("e1", "Ladder")], { metadata });
     const { unmount } = renderPage();
-    await screen.findByRole("article", { name: "Ladder" });
-    expect(screen.getByText(note)).toBeVisible();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    expect(block).toHaveTextContent("No picture from the link: The page shows no product picture.");
+    expect(await within(block).findByRole("button", { name: "Choose picture" })).toBeEnabled();
     unmount();
-    // With several rows nothing says which one the page shows, so no picture is promised.
+    // With several rows nothing says which one the page shows, so none gets its picture.
     server = batchOf([entry("e1", "Ladder"), entry("e2", "Rope")], { metadata });
     renderPage();
     await screen.findByRole("article", { name: "Rope" });
-    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Product picture" })).not.toBeInTheDocument();
   });
 
   it("names the bulk action exactly and keeps new items and updates apart", async () => {

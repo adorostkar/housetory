@@ -52,7 +52,7 @@ def create_assistant_text_capture(
     product_url: str | None = None,
 ) -> ImportBatch:
     """Queue the user's request for extraction. ``product_url`` is a link in that request:
-    its page is read too, and its picture goes on the item after approval."""
+    its page is read too, and the review shows its picture."""
     if batch_id is not None:
         existing = db.scalar(
             select(ImportBatch).where(

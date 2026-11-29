@@ -17,11 +17,10 @@ from ..api.errors import ApiError
 from ..jobs import enqueue, is_cancelled, update_result
 from ..models import Household, Item, Job
 from .item_image_search import find_and_select_reference, resolve_image_search_provider
-from .item_images import active_image
+from .item_images import USER_GIVEN, active_image
 
 NEW_ITEM_TASK = "item_images.new_item"
 BATCH_TASK = "item_images.batch"
-LINK_TASK = "item_images.from_link"
 
 
 def _lock_item(db: Session, household_id: uuid.UUID, item_id: uuid.UUID) -> Item:
@@ -90,9 +89,9 @@ def run_new_item_job(payload: dict[str, Any]) -> dict[str, Any]:
         ):
             return {"status": "skipped"}
         current = active_image(item)
-        if current is not None and current.permission_basis == "user_link":
+        if current is not None and current.permission_basis in USER_GIVEN:
             # The user chose this picture. A search never replaces it by itself.
-            return {"status": "skipped", "reason": "The item has a picture from the user's link."}
+            return {"status": "skipped", "reason": "The item has a picture the user gave."}
         provider = resolve_image_search_provider(db, household_id)
         if not provider.configured:
             return {"status": "skipped", "reason": "Reference-image search is not configured."}
@@ -103,51 +102,6 @@ def run_new_item_job(payload: dict[str, Any]) -> dict[str, Any]:
                 item,
                 actor_user_id=None,
                 force=False,
-            )
-            db.commit()
-            return {"status": "reference"}
-        except ApiError as exc:
-            db.rollback()
-            return {"status": "skipped", "reason": exc.message}
-
-
-def enqueue_link_image(db: Session, item: Item, url: str, image_urls: tuple[str, ...]) -> Job:
-    """Queue the picture of a product link for an item that was just added from it."""
-    return enqueue(
-        db,
-        LINK_TASK,
-        {
-            "household_id": str(item.household_id),
-            "item_id": str(item.id),
-            "url": url,
-            "image_urls": list(image_urls),
-        },
-        max_attempts=1,
-        commit=False,
-    )
-
-
-def run_link_job(payload: dict[str, Any]) -> dict[str, Any]:
-    """Attach the picture of the product link the item was added from.
-
-    The user gave the link, so this does not depend on the automatic lookup setting.
-    """
-    from ..db import SessionLocal
-    from .item_image_search.link import attach_reference_from_link
-
-    with SessionLocal() as db:
-        household_id = uuid.UUID(str(payload["household_id"]))
-        try:
-            item = _lock_item(db, household_id, uuid.UUID(str(payload["item_id"])))
-            if item.is_archived:
-                return {"status": "skipped"}
-            attach_reference_from_link(
-                db,
-                household_id,
-                item,
-                str(payload["url"]),
-                actor_user_id=None,
-                image_urls=tuple(str(value) for value in payload.get("image_urls") or []),
             )
             db.commit()
             return {"status": "reference"}

@@ -738,15 +738,19 @@ deployment.
   `applied_proposal_id`, and the request starts with the step that follows.
   The separate online question route and its own AI request were removed, and
   nothing answers from search snippets.
-- The tool engine can put a product picture on an item.
+- The tool engine can get a product picture for an item.
   `attach_item_image_from_link` takes a link only from the user's own words
   (this request, a message sent while it ran, the last turns) or the link the
-  item was added from; `policy.user_link` checks this on the server. The
-  picture is saved at once as a reference image with `permission_basis =
-  user_link`, never as a real photo, and it can be removed on the item page.
-  `prepare_item_capture` opens a single link of the request in the same way:
-  the page details follow the user's words in the capture source, and the
-  picture is attached by the job `item_images.from_link` after approval. See
+  item was added from; `policy.user_link` checks this on the server. The tool
+  never changes the item. It keeps the downloaded picture as a `pending`
+  `item_images` row and prepares the proposal `attach_item_image`; the card
+  shows the picture and the item, Apply makes it the reference image
+  (`permission_basis = user_link`) and Cancel deletes it. This proposal is not
+  in `ProposalRequest`, so neither the proposal route nor `prepare_action` can
+  make one. `prepare_item_capture` opens a single link of the request in the
+  same way: the page details follow the user's words in the capture source,
+  and the review shows the page's picture (`services/product_picture.py`),
+  which the user can remove or replace before the item is added. See
   [`docs/ITEM_IMAGES.md`](docs/ITEM_IMAGES.md).
 - The tool engine checks an answer against what the tools of the request did,
   and sends it back to the model once for each reason: no tool was used at

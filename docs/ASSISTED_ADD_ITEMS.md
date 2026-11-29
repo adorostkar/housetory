@@ -207,10 +207,13 @@ description, brand, model and price, and the links to the product picture. It
 does not execute JavaScript, follow recommended products or trust AI-generated
 links.
 
-The product picture is not downloaded for the review. After the user adds the
-item, a worker job downloads it and attaches it as a labelled reference image.
-This happens only when the link is about one item. See
-[`ITEM_IMAGES.md`](ITEM_IMAGES.md), section "Picture from a link".
+The worker also downloads the product picture, and the review shows it in the
+part **Product picture**. The user can keep it, remove it, or replace it with a
+file or a pasted image. The item gets the picture the review showed, as a
+labelled reference image. A page without a usable picture does not stop the
+import: the review says why, and the user can give a picture. This part is shown
+only when the link is about one item. See [`ITEM_IMAGES.md`](ITEM_IMAGES.md),
+section "A picture the user gives".
 
 Current page prices are never treated as historical purchase facts. The user's
 explicit purchase date remains marked explicit and is restored if interpretation

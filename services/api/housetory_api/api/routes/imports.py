@@ -23,8 +23,8 @@ from ...schemas.imports import (
     ImportEntryDraftRequest,
     ImportEntryOut,
 )
+from ...services import product_picture, storage
 from ...services import properties as property_service
-from ...services import storage
 from ...services.draft_revisions import DraftConflict, conflict
 from ...services.import_pipeline import (
     apply_import,
@@ -378,6 +378,70 @@ def download_import_file(
     )
 
 
+@router.get("/{batch_id}/picture")
+def import_product_picture(
+    batch_id: uuid.UUID,
+    auth: AuthContext = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """The product picture this import shows in its review."""
+    record = product_picture.stored(_get_batch(db, auth.household.id, batch_id))
+    if record is None:
+        raise ApiError(404, "product_picture_not_found", "This import has no product picture.")
+    return FileResponse(
+        storage.resolve_import_key(record["storage_key"]),
+        media_type=record.get("content_type") or "image/jpeg",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        },
+    )
+
+
+def _picture_batch(db: Session, household_id: uuid.UUID, batch_id: uuid.UUID) -> ImportBatch:
+    """An import whose product picture can still be changed: it waits for review."""
+    batch = _get_batch(db, household_id, batch_id)
+    db.refresh(batch, with_for_update=True)
+    if batch.status != ImportStatus.REVIEW.value or not (batch.metadata_json or {}).get(
+        "product_url"
+    ):
+        raise ApiError(
+            409,
+            "product_picture_not_editable",
+            "A product picture can be changed only while an import from a link waits "
+            "for review.",
+        )
+    return batch
+
+
+@router.post("/{batch_id}/picture", response_model=ImportBatchDetail)
+def replace_import_product_picture(
+    batch_id: uuid.UUID,
+    file: Annotated[UploadFile, File()],
+    auth: AuthContext = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ImportBatchDetail:
+    """Use a picture the user chose or pasted in place of the page's picture."""
+    batch = _picture_batch(db, auth.household.id, batch_id)
+    product_picture.replace(batch, storage.read_item_image_upload(file))
+    db.commit()
+    return serialize_batch(db, _get_batch(db, auth.household.id, batch_id))
+
+
+@router.delete("/{batch_id}/picture", response_model=ImportBatchDetail)
+def remove_import_product_picture(
+    batch_id: uuid.UUID,
+    auth: AuthContext = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ImportBatchDetail:
+    """Add the item without a picture from this import."""
+    batch = _picture_batch(db, auth.household.id, batch_id)
+    product_picture.remove(batch)
+    db.commit()
+    return serialize_batch(db, _get_batch(db, auth.household.id, batch_id))
+
+
 @router.post("/{batch_id}/retry", response_model=ImportBatchDetail)
 def retry_import(
     batch_id: uuid.UUID,
@@ -488,6 +552,9 @@ def delete_import(
     keys = [batch.storage_key] if batch.storage_key else []
     files = db.scalars(select(ImportSourceFile).where(ImportSourceFile.batch_id == batch.id)).all()
     keys.extend(source.storage_key for source in files)
+    picture = product_picture.stored(batch)
+    if picture is not None:
+        keys.append(picture["storage_key"])
     db.delete(batch)
     db.commit()
     for key in keys:

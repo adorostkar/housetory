@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from ..models import ImportBatch
-from . import storage
+from . import product_picture, storage
 from .product_pages import (
     ProductPageError,
     fetch_product_page,
@@ -50,10 +50,11 @@ def refresh_product_source(db: Session, batch: ImportBatch) -> None:
         **{key: value for key, value in metadata.items() if key != "product_link_error"},
         "product_page_url": page.final_url,
         "product_title": page.title[:200],
-        # The picture is attached to the item after approval, never during review.
         "product_image_urls": list(page.image_urls),
     }
     storage.delete_import_key(previous_key)
+    # The review shows the picture, so the user can keep, remove or replace it.
+    product_picture.stage_from_page(batch, page)
 
 
 __all__ = ["refresh_product_source"]

@@ -690,6 +690,46 @@ def inspect_item_image_bytes(content: bytes) -> tuple[str, int, int, bool]:
     return image_format, width, height, has_alpha
 
 
+def normalize_item_image_bytes(content: bytes) -> tuple[bytes, str, int, int]:
+    """Re-encode an untrusted picture and return ``(bytes, content_type, width, height)``.
+
+    For a picture that is kept before its item exists, such as the product picture of
+    an import that waits for review. Source metadata and EXIF are not copied.
+    """
+    _image_format, width, height, has_alpha = inspect_item_image_bytes(content)
+    output = BytesIO()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(content)) as opened:
+                normalized = ImageOps.exif_transpose(opened)
+                normalized.load()
+                if has_alpha:
+                    if normalized.mode not in ("RGB", "RGBA", "L", "LA"):
+                        normalized = normalized.convert("RGBA")
+                    normalized.save(output, format="PNG", optimize=True)
+                else:
+                    if normalized.mode not in ("RGB", "L", "CMYK"):
+                        normalized = normalized.convert("RGB")
+                    normalized.save(output, format="JPEG", quality=90, optimize=True)
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, ValueError) as exc:
+        raise ApiError(422, "invalid_image", "The image could not be normalized.") from exc
+    return output.getvalue(), "image/png" if has_alpha else "image/jpeg", width, height
+
+
+def read_item_image_upload(upload: UploadFile) -> bytes:
+    """Read a picture a user sends for an item, up to the item-image size limit."""
+    settings = get_settings()
+    content = upload.file.read(settings.item_image_max_download_bytes + 1)
+    if len(content) > settings.item_image_max_download_bytes:
+        raise ApiError(
+            413,
+            "image_too_large",
+            f"Item images must be smaller than {settings.item_image_max_download_mb} MB.",
+        )
+    return content
+
+
 def store_item_image_bytes(
     household_id: uuid.UUID,
     item_id: uuid.UUID,

@@ -128,6 +128,19 @@ class ManualSaveProposalRequest(BaseModel):
     candidate_id: uuid.UUID
 
 
+# A picture that was downloaded for an item and waits for the user's review. Only the
+# tool that downloaded it prepares this, so it is not in the list below: neither the
+# proposal route nor the model can make one from a picture of their own choice.
+class ItemImageProposalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["attach_item_image"]
+    household_id: uuid.UUID | None = None
+    scope_property_id: uuid.UUID | None = None
+    item_id: uuid.UUID
+    image_id: uuid.UUID
+
+
 # Every change the assistant can prepare for the user to review. This is the one list:
 # the proposal route accepts it and the assistant's prepare_action tool offers it.
 ProposalRequest = (

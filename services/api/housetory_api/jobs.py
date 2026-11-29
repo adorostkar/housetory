@@ -31,7 +31,6 @@ AI_TASKS = frozenset(
         "insurance.list",
         "item_images.new_item",
         "item_images.batch",
-        "item_images.from_link",
     }
 )
 DOCUMENT_LOCAL_QUEUE = "documents"

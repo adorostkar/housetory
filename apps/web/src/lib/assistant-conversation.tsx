@@ -64,6 +64,9 @@ export interface AssistantActionProposal {
   undo?: { available: boolean; undone: boolean } | null;
 }
 
+/** What an attached image is for. "item-picture" puts it on the item the page shows. */
+export type AssistantAttachmentIntent = "photo" | "document" | "item-picture";
+
 export interface AssistantActionState {
   proposal: AssistantActionProposal;
   originalRequest: string;
@@ -116,7 +119,7 @@ interface Conversation {
   messages: AssistantMessage[];
   draft: string;
   attachment: File | null;
-  attachmentIntent: "photo" | "document" | null;
+  attachmentIntent: AssistantAttachmentIntent | null;
   attachmentDocumentType: string;
   captureHouseholdId: string;
   capturePending: boolean;
@@ -142,7 +145,7 @@ interface AssistantConversationContextValue {
   conversations: Record<string, Conversation>;
   setDraft: (scope: string, value: Updater<string>) => void;
   setAttachment: (scope: string, file: File | null) => void;
-  setAttachmentIntent: (scope: string, value: "photo" | "document" | null) => void;
+  setAttachmentIntent: (scope: string, value: AssistantAttachmentIntent | null) => void;
   setAttachmentDocumentType: (scope: string, value: string) => void;
   setCaptureHouseholdId: (scope: string, value: string) => void;
   setCapturePending: (scope: string, value: boolean) => void;
@@ -189,9 +192,6 @@ interface AssistantConversationContextValue {
   setReturnDraft: (scope: string, proposalId: string, changes: Partial<ReturnDraft>) => void;
   saveReturn: (scope: string, proposalId: string) => void;
 }
-
-// The assistant tool that saves a picture on an item straight away.
-const ITEM_PICTURE_TOOL = "attach_item_image_from_link";
 
 const EMPTY: Conversation = {
   messages: [],
@@ -304,25 +304,6 @@ function ConversationStore({ children }: { children: React.ReactNode }) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.pendingActionsAll });
   }, [runStates, queryClient]);
 
-  // A picture the assistant puts on an item is saved at once, with no card to press.
-  // The item's pages are refreshed when that step is first seen.
-  const seenPictureSteps = React.useRef(new Set<string>());
-  React.useEffect(() => {
-    for (const run of toolRuns.data ?? []) {
-      run.steps.forEach((step, index) => {
-        const key = `${run.id}:${index}`;
-        const itemId = step.call.arguments.item_id;
-        if (
-          step.call.name !== ITEM_PICTURE_TOOL || step.result.error
-          || typeof itemId !== "string" || seenPictureSteps.current.has(key)
-        ) return;
-        seenPictureSteps.current.add(key);
-        void queryClient.invalidateQueries({ queryKey: queryKeys.items });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.item(itemId) });
-      });
-    }
-  }, [toolRuns.data, queryClient]);
-
   const setDraft = React.useCallback((scope: string, value: Updater<string>) => {
     update(scope, (current) => ({
       ...current,
@@ -340,7 +321,7 @@ function ConversationStore({ children }: { children: React.ReactNode }) {
 
   const setAttachmentIntent = React.useCallback((
     scope: string,
-    value: "photo" | "document" | null,
+    value: AssistantAttachmentIntent | null,
   ) => {
     update(scope, (current) => ({ ...current, attachmentIntent: value }));
   }, [update]);
@@ -1038,7 +1019,7 @@ export function useAssistantConversation(scope: string) {
     question: conversation.draft,
     setQuestion: (value: Updater<string>) => store.setDraft(scope, value),
     setAttachment: (file: File | null) => store.setAttachment(scope, file),
-    setAttachmentIntent: (value: "photo" | "document" | null) => store.setAttachmentIntent(scope, value),
+    setAttachmentIntent: (value: AssistantAttachmentIntent | null) => store.setAttachmentIntent(scope, value),
     setAttachmentDocumentType: (value: string) => store.setAttachmentDocumentType(scope, value),
     setCaptureHouseholdId: (value: string) => store.setCaptureHouseholdId(scope, value),
     setCapturePending: (value: boolean) => store.setCapturePending(scope, value),

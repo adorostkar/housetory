@@ -31,18 +31,18 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { api, getApiErrorMessage } from "@/lib/api";
 import { withHousehold } from "@/lib/household-links";
-import { useAiStatus, useCanWrite, useRecognition, useSelectHousehold, useSession } from "@/lib/queries";
+import { useAiStatus, useCanWrite, useInvalidateInventory, useRecognition, useSelectHousehold, useSession } from "@/lib/queries";
 import { followUpSuggestions } from "@/lib/assistant-followups";
 import { useSearchSession } from "@/lib/search-session";
 import { ITEM_EDIT_FIELDS, useAssistantConversation, useAssistantScope, type AssistantActionProposal, type AssistantCaptureState } from "@/lib/assistant-conversation";
-import { CONTINUE_REQUEST, MANUAL_PROPOSAL_KINDS } from "@/lib/assistant-tools";
+import { CONTINUE_REQUEST, ITEM_IMAGE_PROPOSAL_KIND, MANUAL_PROPOSAL_KINDS } from "@/lib/assistant-tools";
 import { useAssistantPageContext } from "@/lib/assistant-page-context";
 import { AssistantDocumentSlot, AssistantImportSlot, AssistantPhotoSlot, useAssistantDocuments, useRelayBarEditorToReviews } from "@/lib/assistant-documents";
 import { useSpeechDictation } from "@/lib/use-speech-dictation";
 import type { SearchQueryResponse } from "@/lib/types";
 import type { AiRecognition, DocumentRecord } from "@/lib/types";
 import { borrowedLocationPrefix, borrowedPlaceLabel } from "@/lib/borrowed";
-import { itemContainer, locationLabel } from "@/lib/utils";
+import { cn, itemContainer, locationLabel } from "@/lib/utils";
 import { DOCUMENT_FILE_ACCEPT, documentFileError, documentFileType, documentUploadFile } from "@/lib/document-files";
 
 const SUGGESTIONS = [
@@ -106,6 +106,7 @@ export function AssistantPage({
   onInitialRequestHandled?: (id: string) => void;
 } = {}) {
   const canWrite = useCanWrite();
+  const invalidateItems = useInvalidateInventory(["items", "item", "photos"]);
   const {
     select: selectDocument,
     selectImport,
@@ -157,6 +158,44 @@ export function AssistantPage({
   const attachmentUrl = useObjectUrl(
     attachment && documentFileType(attachment).startsWith("image/") ? attachment : null,
   );
+  // An image can be put on the item the page shows. The picture and the item are
+  // shown once more, and nothing is saved before the user confirms.
+  const pictureItem = pageReferences.length === 1 && pageReferences[0]?.kind === "item"
+    ? pageReferences[0] : null;
+  const [pictureConfirm, setPictureConfirm] = React.useState(false);
+  const [pictureKind, setPictureKind] = React.useState<"reference" | "photo">("reference");
+  React.useEffect(() => {
+    setPictureConfirm(false);
+  }, [attachment, attachmentIntent, pictureItem?.id]);
+  const confirmingPicture = pictureConfirm && Boolean(attachment) && Boolean(pictureItem);
+
+  const saveItemPicture = async () => {
+    if (!attachment || !pictureItem || capturePending) return;
+    setCapturePending(true);
+    setCaptureError(null);
+    try {
+      const form = new FormData();
+      const file = documentUploadFile(attachment);
+      if (pictureKind === "reference") {
+        form.append("file", file);
+        await api.postForm(`/items/${pictureItem.id}/image/upload`, form);
+      } else {
+        form.append("files", file);
+        await api.postForm(`/items/${pictureItem.id}/photos`, form);
+      }
+      invalidateItems();
+      toast.success(pictureKind === "reference"
+        ? `Picture added to ${pictureItem.name} as a reference image.`
+        : `Photo added to ${pictureItem.name}.`);
+      setAttachment(null);
+      setAttachmentIntent(null);
+      setQuestion("");
+    } catch (error) {
+      setCaptureError(getApiErrorMessage(error));
+    } finally {
+      setCapturePending(false);
+    }
+  };
   const dictation = useSpeechDictation((text) =>
     setQuestion((current) =>
       current.trim() ? `${current.trimEnd()} ${text}` : text,
@@ -239,6 +278,17 @@ export function AssistantPage({
     const isImage = Boolean(captureAttachment && documentFileType(captureAttachment).startsWith("image/"));
     if (isImage && !attachmentIntent) {
       setCaptureError("Is this an inventory photo or a document/evidence image?");
+      return;
+    }
+    if (isImage && attachmentIntent === "item-picture") {
+      if (!pictureItem) {
+        setAttachmentIntent(null);
+        setCaptureError("Is this an inventory photo or a document/evidence image?");
+        return;
+      }
+      // Not saved yet: the picture and the item are shown for a last check.
+      setCaptureError(null);
+      setPictureConfirm(true);
       return;
     }
     if (!destinationHousehold) {
@@ -784,6 +834,36 @@ export function AssistantPage({
                             </p>
                           </>
                         )}
+                        {message.action.proposal.kind === ITEM_IMAGE_PROPOSAL_KIND && (
+                          <>
+                            <img
+                              src={String(message.action.proposal.changes.thumbnail_url ?? "")}
+                              alt={`The picture for ${message.action.proposal.targets[0]?.name ?? "the item"}`}
+                              className="size-40 rounded-xl border border-border/70 bg-white object-contain"
+                              // A cancelled picture is removed, so it can no longer be shown.
+                              onError={(event) => { event.currentTarget.hidden = true; }}
+                            />
+                            <dl className="grid grid-cols-2 gap-2 text-sm">
+                              <dt>From</dt>
+                              <dd className="break-all">
+                                <a className="underline" target="_blank" rel="noreferrer"
+                                  href={String(message.action.proposal.changes.source_page_url ?? message.action.proposal.changes.source_url ?? "")}>
+                                  {String(message.action.proposal.changes.source_name ?? "the link")}
+                                </a>
+                              </dd>
+                              {Boolean(message.action.proposal.before.image) && (
+                                <>
+                                  <dt>Replaces</dt>
+                                  <dd className="break-words">{String(message.action.proposal.before.image)} on the item</dd>
+                                </>
+                              )}
+                            </dl>
+                            <p className="text-xs text-muted-foreground">
+                              Applying adds this picture to the item as a reference image, not as your own photo.
+                              Cancel keeps the item as it is.
+                            </p>
+                          </>
+                        )}
                         {message.action.proposal.kind === "lend" && (
                           <dl className="grid grid-cols-2 gap-2 text-sm">
                             <dt>Borrower</dt><dd className="break-words">{String(message.action.proposal.changes.borrower_name ?? "")}</dd>
@@ -904,7 +984,8 @@ export function AssistantPage({
                                 Edit change
                               </Button>
                             )
-                          ) : MANUAL_PROPOSAL_KINDS.has(message.action.proposal.kind) ? null
+                          ) : MANUAL_PROPOSAL_KINDS.has(message.action.proposal.kind)
+                            || message.action.proposal.kind === ITEM_IMAGE_PROPOSAL_KIND ? null
                           : message.action.editing ? (
                             <>
                               <label className="w-full text-sm">
@@ -1063,7 +1144,42 @@ export function AssistantPage({
                 Choose one household in the scope picker to use the AI assistant for typed actions.
               </p>
             )}
-            <div className="max-h-[15dvh] overflow-y-auto">
+            {/* The last check stands alone: the small scrolling area of the attachment
+                controls would hide it on a phone, so it takes that area's place. */}
+            {confirmingPicture && attachment && pictureItem && (
+              <div role="group" aria-label="Confirm the picture for this item" className="mb-2 rounded-xl border border-brass/40 bg-brass-soft/20 p-3">
+                <div className="flex items-start gap-3">
+                  {attachmentUrl && (
+                    <img src={attachmentUrl} alt={`The picture that will be added to ${pictureItem.name}`} className="size-24 shrink-0 rounded-lg border border-border/70 bg-white object-contain" />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="break-words text-sm">
+                      Add this picture to{" "}
+                      <Link className="font-medium underline underline-offset-4" to={withHousehold(`/items/${pictureItem.id}`, selection.householdId || undefined)}>
+                        {pictureItem.name}
+                      </Link>?
+                    </p>
+                    <label className="flex min-h-9 items-center gap-2 text-xs">
+                      <input type="radio" name="assistant-item-picture-kind" checked={pictureKind === "reference"} onChange={() => setPictureKind("reference")} />
+                      Product picture (shown as a reference image)
+                    </label>
+                    <label className="flex min-h-9 items-center gap-2 text-xs">
+                      <input type="radio" name="assistant-item-picture-kind" checked={pictureKind === "photo"} onChange={() => setPictureKind("photo")} />
+                      My own photo of this item
+                    </label>
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button type="button" disabled={capturePending} onClick={() => void saveItemPicture()}>
+                    Add picture
+                  </Button>
+                  <Button type="button" variant="outline" disabled={capturePending} onClick={() => setPictureConfirm(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+            <div className={cn("max-h-[15dvh] overflow-y-auto", confirmingPicture && "hidden")}>
             {multipleHouseholds && !selection.householdId && attachment && (
               <label className="mb-2 block text-xs text-muted-foreground">
                 Destination household
@@ -1115,6 +1231,12 @@ export function AssistantPage({
               <fieldset className="mb-2 rounded-xl border border-border/70 px-3 py-2">
                 <legend className="px-1 text-xs text-muted-foreground">How should I use this image?</legend>
                 <div className="flex flex-wrap gap-x-5 gap-y-1">
+                  {pictureItem && (
+                    <label className="inline-flex min-h-11 min-w-0 items-center gap-2 text-xs">
+                      <input type="radio" name="assistant-image-intent" checked={attachmentIntent === "item-picture"} onChange={() => { setAttachmentIntent("item-picture"); setCaptureError(null); }} />
+                      <span className="min-w-0 break-words">Picture for {pictureItem.name}</span>
+                    </label>
+                  )}
                   <label className="inline-flex min-h-11 items-center gap-2 text-xs">
                     <input type="radio" name="assistant-image-intent" checked={attachmentIntent === "photo"} onChange={() => { setAttachmentIntent("photo"); setCaptureError(null); }} />
                     Inventory photo

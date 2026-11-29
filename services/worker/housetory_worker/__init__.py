@@ -96,16 +96,10 @@ from housetory_api.services.item_image_generation import (
     BATCH_TASK as ITEM_IMAGE_BATCH_TASK,
 )
 from housetory_api.services.item_image_generation import (
-    LINK_TASK as ITEM_IMAGE_LINK_TASK,
-)
-from housetory_api.services.item_image_generation import (
     NEW_ITEM_TASK as ITEM_IMAGE_NEW_ITEM_TASK,
 )
 from housetory_api.services.item_image_generation import (
     run_batch_job as run_item_image_batch,
-)
-from housetory_api.services.item_image_generation import (
-    run_link_job as run_item_image_link,
 )
 from housetory_api.services.item_image_generation import (
     run_new_item_job as run_item_image_new_item,
@@ -388,7 +382,6 @@ HANDLERS = {
         "message": "Voice interpretation was retired; the transcript is preserved.",
     },
     ITEM_IMAGE_NEW_ITEM_TASK: run_item_image_new_item,
-    ITEM_IMAGE_LINK_TASK: run_item_image_link,
     ITEM_IMAGE_BATCH_TASK: lambda payload: run_item_image_batch(
         payload, uuid.UUID(str(payload["job_id"]))
     ),

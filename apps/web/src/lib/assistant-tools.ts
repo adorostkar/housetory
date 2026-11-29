@@ -65,6 +65,8 @@ export interface AssistantWebSource {
 
 /** Proposals about an item's manual. After Apply the conversation carries on by itself. */
 export const MANUAL_PROPOSAL_KINDS = new Set(["confirm_manual_identity", "save_manual"]);
+/** A picture the assistant got for an item. It waits on its card until Apply. */
+export const ITEM_IMAGE_PROPOSAL_KIND = "attach_item_image";
 export const CONTINUE_REQUEST = "Continue.";
 
 export interface AssistantToolOutput {
@@ -143,6 +145,7 @@ function proposalExplanation(kind: string, proposal?: AssistantActionProposal) {
   if (kind === "move_items") return "Review the destination, then Apply to move these items.";
   if (kind === "confirm_manual_identity") return "Check these product details against the label, then Apply to confirm them.";
   if (kind === "save_manual") return "Check that this manual is for your exact model, then Apply to download and attach it.";
+  if (kind === ITEM_IMAGE_PROPOSAL_KIND) return "Check the picture and the item, then Apply to add the picture. Nothing is saved before that.";
   return "Review the change below, then Apply to save it.";
 }
 

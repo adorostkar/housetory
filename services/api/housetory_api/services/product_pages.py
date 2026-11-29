@@ -82,7 +82,11 @@ class _ProductMetadataParser(HTMLParser):
             self._in_json_ld = "ld+json" in attributes.get("type", "").lower()
             return
         if tag == "a" and attributes.get("id") == "bylineInfo" and self.brand is None:
-            brands = parse_qs(urlparse(attributes.get("href", "")).query).get("field-brandtextbin")
+            try:
+                query = urlparse(attributes.get("href", "")).query
+            except ValueError:
+                return
+            brands = parse_qs(query).get("field-brandtextbin")
             if brands and brands[0].strip():
                 self.brand = brands[0].strip()[:120]
             return
@@ -226,7 +230,12 @@ class _ProductMetadataParser(HTMLParser):
         found: list[str] = []
         for source in _IMAGE_SOURCES:
             for raw in self.images[source]:
-                url = public_http_url(urljoin(base_url, raw))
+                try:
+                    url = public_http_url(urljoin(base_url, raw))
+                except ValueError:
+                    # A link the page wrote wrongly, such as "http://[x". The other
+                    # links and the product's details are still good.
+                    continue
                 if url and url not in found:
                     found.append(url)
         return tuple(found[:MAX_PRODUCT_IMAGE_URLS])
