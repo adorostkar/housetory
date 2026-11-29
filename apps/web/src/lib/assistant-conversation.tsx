@@ -190,6 +190,9 @@ interface AssistantConversationContextValue {
   saveReturn: (scope: string, proposalId: string) => void;
 }
 
+// The assistant tool that saves a picture on an item straight away.
+const ITEM_PICTURE_TOOL = "attach_item_image_from_link";
+
 const EMPTY: Conversation = {
   messages: [],
   draft: "",
@@ -300,6 +303,25 @@ function ConversationStore({ children }: { children: React.ReactNode }) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.captureReviewsAll });
     void queryClient.invalidateQueries({ queryKey: queryKeys.pendingActionsAll });
   }, [runStates, queryClient]);
+
+  // A picture the assistant puts on an item is saved at once, with no card to press.
+  // The item's pages are refreshed when that step is first seen.
+  const seenPictureSteps = React.useRef(new Set<string>());
+  React.useEffect(() => {
+    for (const run of toolRuns.data ?? []) {
+      run.steps.forEach((step, index) => {
+        const key = `${run.id}:${index}`;
+        const itemId = step.call.arguments.item_id;
+        if (
+          step.call.name !== ITEM_PICTURE_TOOL || step.result.error
+          || typeof itemId !== "string" || seenPictureSteps.current.has(key)
+        ) return;
+        seenPictureSteps.current.add(key);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.items });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.item(itemId) });
+      });
+    }
+  }, [toolRuns.data, queryClient]);
 
   const setDraft = React.useCallback((scope: string, value: Updater<string>) => {
     update(scope, (current) => ({

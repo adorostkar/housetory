@@ -7,6 +7,7 @@ import {
   FileText,
   Folder,
   FolderTree,
+  ImageIcon,
   Link2Off,
   MapPin,
   Loader2,
@@ -842,6 +843,13 @@ export function ImportDetailPage({
   // The findings of a photo are numbered in the order the server gives them. The
   // number stays the same when another row is skipped.
   const photoReview = !hierarchyMode && typeof batch.metadata.recognition_id === "string";
+  // The server attaches the page's picture only when the link is about one item.
+  const linkPicture =
+    batch.status === "review" &&
+    batch.entries.length === 1 &&
+    batch.entries[0]?.status === "proposed" &&
+    Array.isArray(batch.metadata.product_image_urls) &&
+    batch.metadata.product_image_urls.length > 0;
   const findingNumbers = new Map(batch.entries.map((entry, index) => [entry.id, index + 1]));
   const shownEntries = batch.entries.filter(
     (entry) => entry.status !== "skipped" && entry.status !== "rejected",
@@ -1115,6 +1123,16 @@ export function ImportDetailPage({
             . It is used only for entries without their own destination. Source
             hierarchy and explicit locations are preserved; you can change any
             entry before approval.
+          </span>
+        </div>
+      )}
+
+      {linkPicture && (
+        <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-border/70 bg-secondary/30 px-3.5 py-3 text-2xs leading-relaxed text-muted-foreground">
+          <ImageIcon className="mt-0.5 size-4 shrink-0" />
+          <span>
+            The product picture from the link is added to the item after you add it. It
+            is shown as a reference image, not as your own photo.
           </span>
         </div>
       )}

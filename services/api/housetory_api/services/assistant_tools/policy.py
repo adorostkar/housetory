@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ...api.deps import AuthContext
+from ...api.errors import ApiError
 from ...models import AssistantRun, Item, Room, StorageLocation
 from .. import lending, storage_items
 
@@ -72,6 +73,63 @@ def user_words(run: AssistantRun) -> str:
     """What the user wrote in this request: the request and anything sent while it ran."""
     parts = [run.query, *(entry.get("text", "") for entry in run.data.get("steers", []))]
     return _plain(" ".join(parts))
+
+
+_LINK = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+
+
+def _links(texts: list[str]) -> list[str]:
+    found: list[str] = []
+    for text in texts:
+        for match in _LINK.findall(str(text)):
+            link = match.rstrip(".,;:!?)]}")
+            if link not in found:
+                found.append(link)
+    return found
+
+
+def _own_texts(run: AssistantRun) -> list[str]:
+    return [run.query, *(entry.get("text", "") for entry in run.data.get("steers", []))]
+
+
+def request_links(run: AssistantRun) -> list[str]:
+    """The links the user wrote in this request, as written."""
+    return _links(_own_texts(run))
+
+
+def conversation_links(db: Session, run: AssistantRun) -> list[str]:
+    """The links the user wrote in this request and in the earlier turns the model is
+    shown, the newest request first."""
+    texts = _own_texts(run)
+    parent_id = run.parent_id
+    for _ in range(TURNS_IN_PROMPT):
+        parent = db.get(AssistantRun, parent_id) if parent_id else None
+        if parent is None or parent.actor_user_id != run.actor_user_id:
+            break
+        texts += _own_texts(parent)
+        parent_id = parent.parent_id
+    return _links(texts)
+
+
+def user_link(db: Session, run: AssistantRun, given: str | None) -> str | None:
+    """The link of the user that a tool may open: the one the model names, when the user
+    wrote it in this conversation, else the only link of this request, else None.
+
+    A link is opened only when it is in the user's own words. No text of a record, a
+    document or a web page can supply one.
+    """
+    if given is None:
+        own = request_links(run)
+        return own[0] if len(own) == 1 else None
+    wanted = _links([given])
+    if len(wanted) == 1 and wanted[0] in conversation_links(db, run):
+        return wanted[0]
+    raise ApiError(
+        422,
+        "link_not_from_user",
+        "Only a link that the user wrote in this conversation can be opened. Copy it "
+        "exactly from the user's words, or ask the user for the link.",
+    )
 
 
 def stated(value: Any, said: str) -> bool:

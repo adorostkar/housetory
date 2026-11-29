@@ -614,6 +614,33 @@ describe("AssistantPage", () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
+  it("refreshes the item once when the assistant has put a picture on it", async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    const run = {
+      id: "picture-run", parent_id: null, household_id: "house-1", property_id: null,
+      query: "Add photo from this link to the item", state: "completed", generation: 1,
+      steps: [{
+        call: { name: "attach_item_image_from_link", arguments: { item_id: "item-7" } },
+        result: { summary: "Saved.", references: [] },
+      }],
+      message: "Done.", answer: "The picture is on the item.", model_calls: 2, max_model_calls: 8,
+      can_retry: false, worker_available: true,
+    };
+    vi.mocked(api.get).mockImplementation(async (path) => {
+      if (path.startsWith("/assistant/runs")) return [run];
+      if (path.startsWith("/search/scopes")) return { items: [] };
+      if (path.startsWith("/auth/session")) return sessionState;
+      return aiStatus;
+    });
+    renderPage("/assistant");
+    expect(await screen.findByText("Add photo from this link to the item")).toBeVisible();
+    const refreshed = () => invalidate.mock.calls.filter(
+      ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(["item", "item-7"]),
+    ).length;
+    await waitFor(() => expect(refreshed()).toBe(1));
+    invalidate.mockRestore();
+  });
+
   it("sends a typed message to the running request, and a typed stop ends it", async () => {
     const user = userEvent.setup();
     let run: Record<string, unknown> = {

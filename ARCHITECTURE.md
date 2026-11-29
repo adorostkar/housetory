@@ -738,6 +738,16 @@ deployment.
   `applied_proposal_id`, and the request starts with the step that follows.
   The separate online question route and its own AI request were removed, and
   nothing answers from search snippets.
+- The tool engine can put a product picture on an item.
+  `attach_item_image_from_link` takes a link only from the user's own words
+  (this request, a message sent while it ran, the last turns) or the link the
+  item was added from; `policy.user_link` checks this on the server. The
+  picture is saved at once as a reference image with `permission_basis =
+  user_link`, never as a real photo, and it can be removed on the item page.
+  `prepare_item_capture` opens a single link of the request in the same way:
+  the page details follow the user's words in the capture source, and the
+  picture is attached by the job `item_images.from_link` after approval. See
+  [`docs/ITEM_IMAGES.md`](docs/ITEM_IMAGES.md).
 - The tool engine checks an answer against what the tools of the request did,
   and sends it back to the model once for each reason: no tool was used at
   all (unless the answer is general guidance, kind `general`); the last tool call had invalid arguments (its result names the wrong

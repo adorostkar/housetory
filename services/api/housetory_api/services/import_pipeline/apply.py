@@ -43,6 +43,8 @@ from ..import_row_drafts import (
     with_draft,
     without_draft,
 )
+from ..item_image_generation import enqueue_link_image
+from ..item_image_search.link import batch_link
 from ..items import create_item_record, get_item, update_item_record
 from .serialization import _batch_detail, _safe_error, serialize_batch
 
@@ -746,6 +748,8 @@ def apply_import(
     }
     created = merged = skipped = rejected = failed = 0
     failures: list[ImportApplyFailure] = []
+    # An item added from a product link gets that page's picture once it is saved.
+    product_link = batch_link(db, batch)
     for request in request_entries:
         entry = entries.get(request.id)
         if entry is None:
@@ -800,6 +804,8 @@ def apply_import(
             entry.status = ImportEntryStatus.IMPORTED.value
             entry.imported_item_id = item.id
             entry.duplicate_resolution = "new"
+            if product_link is not None:
+                enqueue_link_image(db, item, product_link.page_url, product_link.image_urls)
             created += 1
             savepoint.commit()
         except Exception as exc:  # noqa: BLE001 - one bad entry must not lose the batch

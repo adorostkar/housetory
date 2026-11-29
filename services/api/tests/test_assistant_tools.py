@@ -1126,8 +1126,9 @@ def test_category_requests_get_a_category_or_a_recorded_reason_and_stay_compact(
         parent = current["id"]
     # The instructions and the prompt together. What a tool is for is said in the
     # catalogue of the prompt, not in the instructions, so the two are counted as one.
-    # (Raised from 45,500 for general guidance, direct changes and one-task manuals.)
-    assert len(assistant_tools.SYSTEM) + max(len(prompt) for prompt in plans) < 46_500
+    # (Raised from 45,500 for general guidance, direct changes and one-task manuals,
+    # and from 46,500 for the tool that takes a picture from a link.)
+    assert len(assistant_tools.SYSTEM) + max(len(prompt) for prompt in plans) < 48_000
     last = json.loads(plans[-1])
     assert len(last["context_newest_first"]) == 4
     assert "scope_item_ids" not in plans[-1]

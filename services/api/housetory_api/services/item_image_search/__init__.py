@@ -347,6 +347,9 @@ def find_and_select_reference(
     fingerprint = image_search_fingerprint(item)
     if not force:
         current = active_image(item)
+        if current is not None and current.permission_basis == "user_link":
+            # The user chose this picture with a link. Only an explicit change replaces it.
+            return current
         if (
             current is not None
             and current.source_type == "reference"

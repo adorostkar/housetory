@@ -90,6 +90,7 @@ export interface ItemImage {
     | "public_web"
     | "configured_source_policy"
     | "provider_license"
+    | "user_link"
     | null;
   retrieved_at: string | null;
   exact_model_confirmed: boolean;

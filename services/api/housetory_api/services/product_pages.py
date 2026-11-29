@@ -7,11 +7,10 @@ import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 from ..config import get_settings
 from .manual_web import (
-    MAX_LANDING_PAGE_BYTES,
     ManualFetchError,
     _request_following_redirects,
 )
@@ -20,6 +19,13 @@ MAX_PRODUCT_TITLE_CHARS = 500
 MAX_PRODUCT_DESCRIPTION_CHARS = 8_000
 MAX_PRODUCT_SITE_CHARS = 200
 MAX_JSON_LD_CHARS = 200_000
+# Marketplace pages put the main picture well after the first 512 KB of other markup.
+MAX_PRODUCT_PAGE_BYTES = 1_000_000
+MAX_PRODUCT_IMAGE_URLS = 4
+MAX_PRODUCT_IMAGE_URL_CHARS = 2_000
+# Most specific first: the product's own picture, then the page's sharing picture.
+PAGE_DATA_MARK = "Product page metadata (untrusted source data)."
+_IMAGE_SOURCES = ("json_ld", "main_image", "og_secure", "og", "twitter", "itemprop", "image_src")
 TLD_CURRENCIES = {
     "se": "SEK",
     "no": "NOK",
@@ -46,6 +52,8 @@ class ProductPage:
     title: str
     final_url: str
     fields: dict[str, str] = field(default_factory=dict)
+    # Links to the product's picture, best first. Nothing is downloaded here.
+    image_urls: tuple[str, ...] = ()
 
 
 class _ProductMetadataParser(HTMLParser):
@@ -59,6 +67,7 @@ class _ProductMetadataParser(HTMLParser):
         self.model: str | None = None
         self.price: str | None = None
         self.currency: str | None = None
+        self.images: dict[str, list[str]] = {source: [] for source in _IMAGE_SOURCES}
         self._in_title = False
         self._in_json_ld = False
         self._json_ld: list[str] = []
@@ -77,6 +86,13 @@ class _ProductMetadataParser(HTMLParser):
             if brands and brands[0].strip():
                 self.brand = brands[0].strip()[:120]
             return
+        if tag == "img":
+            self._collect_img(attributes)
+            return
+        if tag == "link":
+            if "image_src" in attributes.get("rel", "").lower().split():
+                self._add_image("image_src", attributes.get("href"))
+            return
         if tag != "meta":
             return
         itemprop = attributes.get("itemprop", "").strip().lower()
@@ -86,7 +102,15 @@ class _ProductMetadataParser(HTMLParser):
         content = re.sub(r"\s+", " ", attributes.get("content", "")).strip()
         if not content:
             return
-        if key == "og:title" and self.og_title is None:
+        if key == "og:image:secure_url":
+            self._add_image("og_secure", content)
+        elif key in {"og:image", "og:image:url"}:
+            self._add_image("og", content)
+        elif key in {"twitter:image", "twitter:image:src"}:
+            self._add_image("twitter", content)
+        elif itemprop == "image":
+            self._add_image("itemprop", content)
+        elif key == "og:title" and self.og_title is None:
             self.og_title = content[:MAX_PRODUCT_TITLE_CHARS]
         elif key == "og:site_name" and self.og_site_name is None:
             self.og_site_name = content[:MAX_PRODUCT_SITE_CHARS]
@@ -98,6 +122,38 @@ class _ProductMetadataParser(HTMLParser):
             self._set_structured("pricecurrency", content)
         elif key in {"product:brand", "og:brand"}:
             self._set_structured("brand", content)
+
+    def _add_image(self, source: str, value: Any) -> None:
+        if isinstance(value, str) and value.strip() and len(self.images[source]) < 4:
+            self.images[source].append(value.strip())
+
+    def _collect_img(self, attributes: dict[str, str]) -> None:
+        if attributes.get("itemprop", "").strip().lower() == "image":
+            self._add_image("itemprop", attributes.get("src"))
+        if attributes.get("id") != "landingImage":
+            return
+        # Amazon: the full-size picture, else the largest of the listed sizes.
+        self._add_image("main_image", attributes.get("data-old-hires"))
+        try:
+            sizes = json.loads(attributes.get("data-a-dynamic-image") or "{}")
+        except ValueError:
+            return
+        if not isinstance(sizes, dict):
+            return
+
+        def area(entry: tuple[str, Any]) -> int:
+            size = entry[1]
+            if (
+                isinstance(size, list)
+                and len(size) == 2
+                and all(isinstance(side, int) for side in size)
+            ):
+                return size[0] * size[1]
+            return 0
+
+        ranked = sorted(sizes.items(), key=area, reverse=True)
+        if ranked:
+            self._add_image("main_image", ranked[0][0])
 
     def _set_structured(self, key: str, value: str) -> None:
         value = re.sub(r"\s+", " ", value).strip()[:120]
@@ -145,6 +201,11 @@ class _ProductMetadataParser(HTMLParser):
             value = product.get(key)
             if isinstance(value, (str, int)) and self.model is None and str(value).strip():
                 self.model = str(value).strip()[:120]
+        images = product.get("image")
+        for image in images if isinstance(images, list) else [images]:
+            if isinstance(image, dict):
+                image = image.get("url") or image.get("contentUrl")
+            self._add_image("json_ld", image)
         offers = product.get("offers")
         for offer in offers if isinstance(offers, list) else [offers]:
             if not isinstance(offer, dict):
@@ -159,6 +220,35 @@ class _ProductMetadataParser(HTMLParser):
     @property
     def title(self) -> str:
         return re.sub(r"\s+", " ", "".join(self.title_parts)).strip()[:MAX_PRODUCT_TITLE_CHARS]
+
+    def image_urls(self, base_url: str) -> tuple[str, ...]:
+        """Public picture links from the page, best first, without duplicates."""
+        found: list[str] = []
+        for source in _IMAGE_SOURCES:
+            for raw in self.images[source]:
+                url = public_http_url(urljoin(base_url, raw))
+                if url and url not in found:
+                    found.append(url)
+        return tuple(found[:MAX_PRODUCT_IMAGE_URLS])
+
+
+def public_http_url(value: str | None) -> str | None:
+    """The link when it is an absolute http(s) link without credentials, else None."""
+    url = (value or "").strip()
+    if not url or len(url) > MAX_PRODUCT_IMAGE_URL_CHARS or re.search(r"\s", url):
+        return None
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+    ):
+        return None
+    return url
 
 
 def _json_ld_products(data: Any) -> list[dict[str, Any]]:
@@ -255,12 +345,36 @@ def render_product_note(page: ProductPage, purchase_date: str | None = None) -> 
     return "\n".join(lines) + "\n"
 
 
+def render_product_details(page: ProductPage) -> str:
+    """Render the page for a request made in a conversation.
+
+    It follows the user's own words in the same source, so it is marked as page data.
+    """
+    labels = (
+        ("name", "Name"),
+        ("brand", "Brand"),
+        ("model", "Model"),
+        ("merchant", "Merchant"),
+    )
+    lines = ["Details read from the product page of the link (untrusted source data):"]
+    for key, label in labels:
+        value = _single_line(page.fields.get(key))
+        if value:
+            lines.append(f"{label}: {value}")
+    price = _single_line(page.fields.get("price"))
+    if price:
+        currency = _single_line(page.fields.get("currency")) or ""
+        lines.append(f"Listing price: {price} {currency}".rstrip())
+    lines.append(page.text.removeprefix(f"{PAGE_DATA_MARK}\n"))
+    return "\n".join(lines) + "\n"
+
+
 def fetch_product_page(url: str) -> ProductPage:
     """Fetch only public HTML and retain a small set of product metadata.
 
     The request implementation is shared with manual retrieval, including pinned
-    public DNS, redirect, byte and wall-clock limits. No page body, scripts,
-    structured price data or linked resources are read.
+    public DNS, redirect, byte and wall-clock limits. No linked resource is read:
+    the product's picture is kept as a link only.
     """
 
     settings = get_settings()
@@ -268,7 +382,7 @@ def fetch_product_page(url: str) -> ProductPage:
         status, headers, body, final_url = _request_following_redirects(
             url,
             timeout=settings.manual_search_timeout_seconds,
-            max_bytes=MAX_LANDING_PAGE_BYTES,
+            max_bytes=MAX_PRODUCT_PAGE_BYTES,
             accept="text/html,application/xhtml+xml",
             truncate=True,
         )
@@ -285,7 +399,11 @@ def fetch_product_page(url: str) -> ProductPage:
         b"<"
     ):
         raise ProductPageError("The product URL did not return a readable HTML page.")
+    return parse_product_page(body, final_url)
 
+
+def parse_product_page(body: bytes, final_url: str) -> ProductPage:
+    """Read the product metadata of an HTML page that was already fetched."""
     parser = _ProductMetadataParser()
     try:
         parser.feed(body.decode("utf-8", "replace"))
@@ -327,7 +445,7 @@ def fetch_product_page(url: str) -> ProductPage:
         if value
     }
 
-    lines = ["Product page metadata (untrusted source data)."]
+    lines = [PAGE_DATA_MARK]
     if raw_title:
         lines.append(f"Product: {raw_title}")
     if parser.title and parser.og_title and parser.title != parser.og_title:
@@ -348,4 +466,5 @@ def fetch_product_page(url: str) -> ProductPage:
         title=title or "Product page",
         final_url=final_url,
         fields=fields,
+        image_urls=parser.image_urls(final_url),
     )

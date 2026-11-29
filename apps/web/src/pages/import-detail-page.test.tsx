@@ -185,6 +185,21 @@ describe("ImportDetailPage review", () => {
     expect(within(row("Ladder")).queryByText("You may already have this")).not.toBeInTheDocument();
   });
 
+  it("says the picture of a product link comes after the item is added, for one item only", async () => {
+    const note = /product picture from the link is added to the item after you add it/;
+    const metadata = { product_url: "https://shop.example/p/1", product_image_urls: ["https://cdn.shop.example/l.jpg"] };
+    server = batchOf([entry("e1", "Ladder")], { metadata });
+    const { unmount } = renderPage();
+    await screen.findByRole("article", { name: "Ladder" });
+    expect(screen.getByText(note)).toBeVisible();
+    unmount();
+    // With several rows nothing says which one the page shows, so no picture is promised.
+    server = batchOf([entry("e1", "Ladder"), entry("e2", "Rope")], { metadata });
+    renderPage();
+    await screen.findByRole("article", { name: "Rope" });
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
   it("names the bulk action exactly and keeps new items and updates apart", async () => {
     renderPage();
     await screen.findByRole("article", { name: "Ladder" });

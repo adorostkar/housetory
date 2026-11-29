@@ -13,6 +13,8 @@ import type { ItemImage, ItemImageState } from "@/lib/types";
 
 function sourceNote(image: ItemImage) {
   if (image.source_type === "reference") {
+    // The user chose this picture with a link: there is no model match to report.
+    if (image.permission_basis === "user_link") return "Reference image · from your link";
     return image.exact_model_confirmed
       ? `Reference image${image.model_label ? ` · ${image.model_label}` : ""} · exact model confirmed`
       : "Reference image · exact model not confirmed";
@@ -25,6 +27,7 @@ function permissionLabel(image: ItemImage) {
     public_web: "Public web source",
     configured_source_policy: "Configured source policy",
     provider_license: "Provider license metadata",
+    user_link: "Link given by a household member",
   };
   return image.permission_basis
     ? labels[image.permission_basis] ?? "Not recorded"
@@ -45,7 +48,8 @@ function ImageDetails({ image, state }: { image: ItemImage; state: ItemImageStat
         <dl className="grid gap-1.5 text-2xs leading-relaxed">
           <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
             <dt className="text-muted-foreground">Source</dt>
-            <dd className="max-w-[75%] break-words text-right">
+            {/* A page link can be one long word: it must break, or it widens the page. */}
+            <dd className="max-w-[75%] break-all text-right">
               {image.source_page_url ? (
                 <a
                   href={image.source_page_url}

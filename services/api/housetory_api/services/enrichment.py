@@ -600,7 +600,10 @@ def _import_proposals(db: Session, batch: ImportBatch, inputs: dict, config: AiR
             bundle,
             drafts,
             draft_keys=ids,
-            single_subject=bool((batch.metadata_json or {}).get("product_url")),
+            # A product link alone is one item. In a conversation the user's own words
+            # are in the source too and may name more.
+            single_subject=bool((batch.metadata_json or {}).get("product_url"))
+            and not primary_extraction,
             config=config,
             chunks=[(document.relative_path, document.text) for document in bundle.documents],
             primary_extraction=primary_extraction,
