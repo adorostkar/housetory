@@ -17,8 +17,9 @@ export function Toaster() {
           actionButton: "coarse:!h-11 coarse:!px-4",
           cancelButton: "coarse:!h-11 coarse:!px-4",
           // More to the right and down, because the button sits on the edge of the screen.
+          // One pixel more on each side than 8 and 16: the area starts inside the border.
           closeButton:
-            "coarse:before:absolute coarse:before:-bottom-4 coarse:before:-left-2 coarse:before:-right-4 coarse:before:-top-2 coarse:before:content-['']",
+            "coarse:before:absolute coarse:before:-bottom-[17px] coarse:before:-left-[9px] coarse:before:-right-[17px] coarse:before:-top-[9px] coarse:before:content-['']",
         },
         style: {
           background: "hsl(var(--popover))",

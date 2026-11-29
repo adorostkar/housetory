@@ -18,8 +18,8 @@ Tailscale is optional.
 
 - First-run owner setup, Argon2id passwords and session authentication.
 - A responsive React application designed for the iPhone first, with a matching
-  desktop layout. The app opens in the item list. On a phone, a rail of rooms sits
-  on the left (it can be hidden; the page title then opens it for one choice)
+  desktop layout. The app opens in the item list. On a phone, a rail of rooms
+  opens over the page for one choice (from the bar or the page title),
   and one bar at the bottom holds search, the
   assistant, attach, voice and Add. On desktop the rooms are a sidebar. Four
   colour themes (Current Housetory, Design D, Field notes, Collected), each in

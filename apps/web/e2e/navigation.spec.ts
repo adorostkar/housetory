@@ -32,7 +32,7 @@ test("desktop sidebar lists the rooms, On loan and More, and More rolls up the r
   await expect(nav.getByRole("button", { name: "More", exact: true })).toHaveClass(/nav-link-active/);
 });
 
-test("phone has one bottom bar and a room rail that hides and stays hidden", async ({ page }) => {
+test("phone has one bottom bar, and the rooms open over the page and are not kept open", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/items");
   const bar = page.getByTestId("bottom-bar");
@@ -40,130 +40,140 @@ test("phone has one bottom bar and a room rail that hides and stays hidden", asy
   await expect(bar.getByRole("button", { name: "Add items" })).toBeVisible();
   await expect(bar.locator('button[title="Open assistant"]')).toBeVisible();
 
+  // The rooms are closed when the app opens. The page has the whole width.
   const rail = page.getByTestId("room-rail");
-  await expect(rail.getByRole("link", { name: "All", exact: true })).toHaveAttribute("aria-current", "page");
-  await rail.getByRole("button", { name: "More", exact: true }).click();
-  await expect(rail.getByTestId("rail-more").getByRole("link")).toHaveCount(MORE.length);
-  await rail.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(rail.getByTestId("rail-more")).toHaveCount(0);
-
-  // The show and hide button keeps its place in the bar.
-  const hide = bar.getByRole("button", { name: "Hide rooms" });
-  const before = await hide.boundingBox();
-  await hide.click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(rail).toHaveCount(0);
-  const show = bar.getByRole("button", { name: "Show rooms" });
-  expect(await show.boundingBox()).toEqual(before);
-  await page.reload();
-  await expect(page.getByTestId("bottom-bar")).toBeVisible();
-  await expect(page.getByTestId("room-rail")).toHaveCount(0);
-
-  // With the rooms hidden, the page title opens them over the page. The page keeps its width.
   const main = page.locator("main");
   const place = async () => {
     const box = await main.boundingBox();
     return { x: box!.x, width: box!.width };
   };
-  const mainBefore = await place();
-  await page.getByRole("heading", { level: 1 }).getByRole("button").click();
-  await expect(page.getByTestId("room-rail")).toBeVisible();
-  expect(await place()).toEqual(mainBefore);
+  const closed = await place();
+  expect(closed).toEqual({ x: 0, width: 390 });
+
+  // The bar button opens them over the page. The page does not move.
+  await bar.getByRole("button", { name: "Show rooms" }).click();
+  await expect(rail.getByRole("link", { name: "All", exact: true })).toHaveAttribute("aria-current", "page");
+  expect(await place()).toEqual(closed);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await rail.getByRole("button", { name: "More", exact: true }).click();
+  await expect(rail.getByTestId("rail-more").getByRole("link")).toHaveCount(MORE.length);
+  await rail.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(rail.getByTestId("rail-more")).toHaveCount(0);
+  await expect(rail).toBeVisible();
+
+  // Open rooms are not remembered.
+  await page.reload();
+  await expect(page.getByTestId("bottom-bar")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(rail).toHaveCount(0);
+
+  // The page title opens them too.
+  await page.getByRole("heading", { level: 1 }).getByRole("button").click();
+  await expect(rail).toBeVisible();
+  expect(await place()).toEqual(closed);
 });
 
-test("phone rooms opened from the title close after one choice and on a tap outside", async ({ page, request }) => {
+test("phone rooms close after one choice and on a tap outside, from the bar button and from the title", async ({ page, request }) => {
   const name = `Peek room ${Date.now()}`;
   const created = await request.post("/api/v1/rooms", { data: { name } });
   expect(created.ok()).toBeTruthy();
   const room = (await created.json()) as { id: string };
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/items");
   const bar = page.getByTestId("bottom-bar");
-  await bar.getByRole("button", { name: "Hide rooms" }).click();
-  const peek = page.getByTestId("rail-peek");
-  const title = page.getByRole("heading", { level: 1 }).getByRole("button");
-  await expect(peek).toHaveCount(0);
-
-  // More is not a destination: the rooms stay while it opens and closes.
-  await title.click();
-  await expect(peek).toBeVisible();
-  await peek.getByRole("button", { name: "More", exact: true }).click();
-  await expect(peek.getByTestId("rail-more").getByRole("link")).toHaveCount(MORE.length);
-  await peek.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(peek.getByTestId("rail-more")).toHaveCount(0);
-  await expect(peek).toBeVisible();
-
-  // The page that is already open is a choice too.
-  await peek.getByRole("link", { name: "All", exact: true }).click();
-  await expect(peek).toHaveCount(0);
-  await expect(page).toHaveURL(/\/items$/);
-
-  // A tap outside closes the rooms and does nothing else.
-  const add = await bar.getByRole("button", { name: "Add items" }).boundingBox();
-  await title.click();
-  await expect(peek).toBeVisible();
-  // A person taps once the rooms have slid in. The dialog ignores a tap in its first instant.
-  await expect.poll(async () => (await peek.boundingBox())?.x).toBe(0);
-  await page.mouse.click(add!.x + add!.width / 2, add!.y + add!.height / 2);
-  await expect(peek).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-
-  await title.click();
-  await expect(peek).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(peek).toHaveCount(0);
-
-  // A room: its page opens and the rooms are gone. They stay hidden after a reload.
-  await title.click();
-  await peek.getByRole("link", { name, exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}$`));
-  await expect(page.getByTestId("room-rail")).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
-  expect(await page.evaluate(() => window.localStorage.getItem("housetory-rail"))).toBe("hidden");
-  await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
-  await expect(page.getByTestId("room-rail")).toHaveCount(0);
-
-  // A choice under More closes them as well. So does Back.
-  await title.click();
-  await peek.getByRole("button", { name: "More", exact: true }).click();
-  await peek.getByTestId("rail-more").getByRole("link", { name: "Places", exact: true }).click();
-  await expect(page).toHaveURL(/\/rooms$/);
-  await expect(peek).toHaveCount(0);
-  await title.click();
-  await expect(peek).toBeVisible();
-  await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}$`));
-  await expect(peek).toHaveCount(0);
-
-  // Rooms kept open with the bar button stay open after a choice, as before.
-  await bar.getByRole("button", { name: "Show rooms" }).click();
   const rail = page.getByTestId("room-rail");
-  await expect(rail).toBeVisible();
-  await expect(peek).toHaveCount(0);
-  await rail.getByRole("link", { name: "All", exact: true }).click();
-  await expect(page).toHaveURL(/\/items$/);
-  await expect(rail).toBeVisible();
-  await rail.getByRole("link", { name: "All", exact: true }).click();
-  await expect(rail).toBeVisible();
+  const title = page.getByRole("heading", { level: 1 }).getByRole("button");
+  const openers = {
+    "the bar button": () => bar.getByRole("button", { name: "Show rooms" }).click(),
+    "the page title": () => title.click(),
+  };
 
-  // On desktop width there is the sidebar only, also when the rooms were open over the page.
-  await bar.getByRole("button", { name: "Hide rooms" }).click();
-  await title.click();
-  await expect(peek).toBeVisible();
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect(peek).toHaveCount(0);
-  await expect(page.getByTestId("room-rail")).toHaveCount(0);
-  const nav = page.locator("aside").getByRole("navigation", { name: "Rooms" });
-  await nav.getByRole("link", { name: new RegExp(`^${name}`) }).click();
-  await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}$`));
-  await expect(nav).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(peek).toHaveCount(0);
+  for (const [opener, open] of Object.entries(openers)) {
+    await test.step(`opened with ${opener}`, async () => {
+      await page.goto("/items");
+      await expect(title).toBeVisible();
+      await expect(rail).toHaveCount(0);
+      const centre = async (button: string) => {
+        const box = await bar.getByRole("button", { name: button }).boundingBox();
+        return [box!.x + box!.width / 2, box!.y + box!.height / 2] as const;
+      };
+      const add = await centre("Add items");
+      const roomsButton = await centre("Show rooms");
+      // A person taps once the rooms have slid in. The dialog ignores a tap in its first instant.
+      const openAndRest = async () => {
+        await open();
+        await expect(rail).toBeVisible();
+        await expect.poll(async () => (await rail.boundingBox())?.x).toBe(0);
+      };
+
+      // More is not a destination: the rooms stay while it opens and closes.
+      await openAndRest();
+      await rail.getByRole("button", { name: "More", exact: true }).click();
+      await expect(rail.getByTestId("rail-more").getByRole("link")).toHaveCount(MORE.length);
+      await rail.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(rail.getByTestId("rail-more")).toHaveCount(0);
+      await expect(rail).toBeVisible();
+
+      // The page that is already open is a choice too.
+      await rail.getByRole("link", { name: "All", exact: true }).click();
+      await expect(rail).toHaveCount(0);
+      await expect(page).toHaveURL(/\/items$/);
+
+      // A tap outside closes the rooms and does nothing else.
+      await openAndRest();
+      await page.mouse.click(...add);
+      await expect(rail).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+
+      // Also on the rooms button under the dimmed page: it must not open them again.
+      await openAndRest();
+      await page.mouse.click(...roomsButton);
+      await expect(rail).toHaveCount(0);
+      await expect(bar.getByRole("button", { name: "Show rooms" })).toBeVisible();
+
+      await openAndRest();
+      await page.keyboard.press("Escape");
+      await expect(rail).toHaveCount(0);
+
+      // A room: its page opens and the rooms are gone. They stay closed after a reload.
+      await openAndRest();
+      await rail.getByRole("link", { name, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}$`));
+      await expect(rail).toHaveCount(0);
+      await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
+      await expect(rail).toHaveCount(0);
+
+      // A choice under More closes them as well. So does Back.
+      await openAndRest();
+      await rail.getByRole("button", { name: "More", exact: true }).click();
+      await rail.getByTestId("rail-more").getByRole("link", { name: "Places", exact: true }).click();
+      await expect(page).toHaveURL(/\/rooms$/);
+      await expect(rail).toHaveCount(0);
+      await openAndRest();
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}$`));
+      await expect(rail).toHaveCount(0);
+
+      // On desktop width there is the sidebar only, also when the rooms were open.
+      await openAndRest();
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await expect(rail).toHaveCount(0);
+      const nav = page.locator("aside").getByRole("navigation", { name: "Rooms" });
+      await nav.getByRole("link", { name: "All items" }).click();
+      await expect(page).toHaveURL(/\/items$/);
+      await expect(nav).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(title).toBeVisible();
+      await expect(rail).toHaveCount(0);
+    });
+  }
 });
 
-test("phone rooms opened from the title stay open while a property is chosen", async ({ page, request }) => {
+test("phone rooms stay open while a property is chosen", async ({ page, request }) => {
   // A second property, so the rail shows the property menu.
   const name = `Peek cabin ${Date.now()}`;
   const created = await request.post("/api/v1/properties", { data: { name } });
@@ -172,14 +182,21 @@ test("phone rooms opened from the title stay open while a property is chosen", a
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/items");
-    await page.getByTestId("bottom-bar").getByRole("button", { name: "Hide rooms" }).click();
-    await page.getByRole("heading", { level: 1 }).getByRole("button").click();
-    const peek = page.getByTestId("rail-peek");
-    for (const choice of [name, "All properties"]) {
-      await peek.getByRole("button", { name: /^Property:/ }).click();
-      await page.getByRole("menuitem", { name: choice, exact: true }).click();
-      await expect(page.getByRole("menu")).toHaveCount(0);
-      await expect(peek).toBeVisible();
+    const rail = page.getByTestId("room-rail");
+    const openers = [
+      () => page.getByTestId("bottom-bar").getByRole("button", { name: "Show rooms" }).click(),
+      () => page.getByRole("heading", { level: 1 }).getByRole("button").click(),
+    ];
+    for (const open of openers) {
+      await open();
+      for (const choice of [name, "All properties"]) {
+        await rail.getByRole("button", { name: /^Property:/ }).click();
+        await page.getByRole("menuitem", { name: choice, exact: true }).click();
+        await expect(page.getByRole("menu")).toHaveCount(0);
+        await expect(rail).toBeVisible();
+      }
+      await page.keyboard.press("Escape");
+      await expect(rail).toHaveCount(0);
     }
     await expect(page).toHaveURL(/\/items$/);
   } finally {

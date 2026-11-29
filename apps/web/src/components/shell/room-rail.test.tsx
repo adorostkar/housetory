@@ -85,6 +85,17 @@ describe("RoomRail", () => {
     expect(within(rail).getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("starts with the More choices up on one of their pages, with the open one marked", async () => {
+    renderRail("/documents");
+    const rail = screen.getByRole("navigation", { name: "Rooms" });
+
+    const choices = within(rail).getByTestId("rail-more");
+    expect(within(choices).getByRole("link", { name: "Docs" })).toHaveAttribute("aria-current", "page");
+    // Close brings the rooms back.
+    await userEvent.click(within(rail).getByRole("button", { name: "Close" }));
+    expect(within(rail).getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("reports a tap on a destination, also the open one, but not on More", async () => {
     const onNavigate = vi.fn();
     renderRail("/items", onNavigate);

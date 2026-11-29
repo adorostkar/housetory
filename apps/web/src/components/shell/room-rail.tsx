@@ -212,8 +212,10 @@ function PropertyMenu({
 
 type MoreState = "closed" | "open" | "closing";
 
-function useMoreRoll(pathname: string, onMorePage: boolean) {
-  const [state, setState] = React.useState<MoreState>("closed");
+function useMoreRoll(pathname: string, onMorePage: boolean, startOpen = false) {
+  const [state, setState] = React.useState<MoreState>(startOpen && onMorePage ? "open" : "closed");
+  // The choices do not roll up when they are already up at the start.
+  const [moved, setMoved] = React.useState(false);
   // The choices stay up while one of them is open. Going to a room, an item or a
   // loan brings the rooms back.
   React.useEffect(() => {
@@ -222,7 +224,11 @@ function useMoreRoll(pathname: string, onMorePage: boolean) {
   }, [pathname, onMorePage]);
   return {
     state,
-    toggle: () => setState((current) => (current === "open" ? "closing" : "open")),
+    moved,
+    toggle: () => {
+      setMoved(true);
+      setState((current) => (current === "open" ? "closing" : "open"));
+    },
     onAnimationEnd: () => setState((current) => (current === "closing" ? "closed" : current)),
   };
 }
@@ -282,7 +288,9 @@ export function RoomRail({
 }) {
   const location = useLocation();
   const moreActive = model.active?.startsWith("more:") ?? false;
-  const more = useMoreRoll(location.pathname, moreActive);
+  // The phone rail closes after a choice. Opened again on one of the More pages, it
+  // shows the More choices, with the open one marked.
+  const more = useMoreRoll(location.pathname, moreActive, true);
   const property = model.properties.find((entry) => entry.id === model.propertyId);
   return (
     <nav
@@ -323,7 +331,7 @@ export function RoomRail({
             onAnimationEnd={more.onAnimationEnd}
             className={cn(
               "no-scrollbar absolute inset-0 flex flex-col items-center gap-px overflow-y-auto overscroll-contain bg-secondary",
-              more.state === "open" ? "animate-roll-up" : "animate-roll-down",
+              more.state === "closing" ? "animate-roll-down" : more.moved && "animate-roll-up",
             )}
           >
             {MORE_DESTINATIONS.filter((entry) => entry.to !== "/loans").map((entry) => (
