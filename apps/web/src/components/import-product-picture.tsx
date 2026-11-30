@@ -26,6 +26,7 @@ export function ImportProductPicture({
   locked = false,
   onChange,
   onBusyChange,
+  onShownChange,
 }: {
   batch: ImportBatchDetail;
   canWrite: boolean;
@@ -34,11 +35,25 @@ export function ImportProductPicture({
   onChange: (batch: ImportBatchDetail) => void;
   /** Told while a change of the picture is on its way, so nothing is added meanwhile. */
   onBusyChange?: (busy: boolean) => void;
+  /**
+   * Told which picture this browser really shows now: its version once it has loaded,
+   * else null. An item is not added with a picture that was not shown.
+   */
+  onShownChange?: (version: string | null) => void;
 }) {
   const picture = (batch.metadata.product_picture as ProductPicture | undefined) ?? null;
   const note = typeof batch.metadata.product_picture_note === "string"
     ? batch.metadata.product_picture_note : null;
   const fileRef = React.useRef<HTMLInputElement>(null);
+  // What became of loading the picture, kept with its version: a new picture starts
+  // as "not shown yet" by itself.
+  const [preview, setPreview] = React.useState<{ version: string; ok: boolean } | null>(null);
+  const previewState = !picture ? null
+    : preview?.version !== picture.version ? "loading" : preview.ok ? "shown" : "failed";
+  const shownVersion = picture && previewState === "shown" ? picture.version : null;
+  React.useEffect(() => {
+    onShownChange?.(shownVersion);
+  }, [onShownChange, shownVersion]);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -119,11 +134,15 @@ export function ImportProductPicture({
       className="mt-4 rounded-xl border border-border/70 bg-secondary/30 p-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
     >
       <div className="flex items-start gap-3">
-        {picture ? (
+        {picture && previewState !== "failed" ? (
           <img
+            // A new picture is a new element, so it reports its own loading.
+            key={picture.version}
             src={`/api/v1/imports/${batch.id}/picture?v=${picture.version}`}
             alt="The product picture that will be added to the item"
             className="size-24 shrink-0 rounded-lg border border-border/70 bg-white object-contain"
+            onLoad={() => setPreview({ version: picture.version, ok: true })}
+            onError={() => setPreview({ version: picture.version, ok: false })}
           />
         ) : (
           <span className="flex size-24 shrink-0 items-center justify-center rounded-lg border border-dashed border-border/80 text-muted-foreground">
@@ -136,9 +155,8 @@ export function ImportProductPicture({
             <p className="break-words">
               {picture.origin === "link"
                 ? `From ${picture.source_name || "the link"}.`
-                : "The picture you gave."}{" "}
-              It is added to the item when you add the item, as a reference image and not as
-              your own photo.
+                : "The picture you gave."}
+              {previewState !== "failed" && " It is added to the item when you add the item, as a reference image and not as your own photo."}
             </p>
           ) : (
             <p className="break-words">
@@ -183,6 +201,17 @@ export function ImportProductPicture({
                 </Button>
               )}
             </div>
+          )}
+          {previewState === "loading" && (
+            <p role="status" className="mt-2">
+              The picture is loading. The item can be added when you see it.
+            </p>
+          )}
+          {previewState === "failed" && (
+            <p role="alert" className="mt-2 text-destructive">
+              The picture could not be shown here, so the item cannot be added with it.
+              {canWrite && " Replace it, or remove it to add the item without a picture."}
+            </p>
           )}
           {error && <p role="alert" className="mt-2 text-destructive">{error}</p>}
         </div>

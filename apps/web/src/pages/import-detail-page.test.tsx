@@ -80,6 +80,8 @@ function renderPage({ bar = false, client = new QueryClient({
 }
 
 const row = (name: string) => screen.getByRole("article", { name });
+// The test browser loads no images. This says that the picture of the part was shown.
+const showPicture = (block: HTMLElement) => fireEvent.load(within(block).getByRole("img"));
 
 beforeEach(() => {
   drafts.clear();
@@ -255,6 +257,7 @@ describe("ImportDetailPage review", () => {
     const bulk = () => screen.getAllByRole("button", { name: "Add 1 selected item" });
     const rowAdd = () => within(row("Ladder")).getByRole("button", { name: "Add item" });
     await within(block).findByRole("button", { name: "Replace picture" });
+    showPicture(block);
     for (const button of [...bulk(), rowAdd()]) expect(button).toBeEnabled();
 
     // A replacement is on its way: the user has not seen it, so nothing can be added.
@@ -267,6 +270,10 @@ describe("ImportDetailPage review", () => {
     // The new picture is shown. Now the item can be added, with the picture it shows.
     await act(async () => finishUpload());
     await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    // It is uploaded, but this browser has not shown it yet.
+    for (const button of [...bulk(), rowAdd()]) expect(button).toBeDisabled();
+    expect(within(block).getByRole("status")).toHaveTextContent("The picture is loading.");
+    showPicture(block);
     for (const button of [...bulk(), rowAdd()]) expect(button).toBeEnabled();
     await userEvent.click(bulk()[0]!);
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
@@ -314,6 +321,7 @@ describe("ImportDetailPage review", () => {
     ];
     const paste = () => fireEvent.click(within(block).getByRole("button", { name: "Paste picture" }));
     await within(block).findByRole("button", { name: "Paste picture" });
+    showPicture(block);
 
     // From the press on, the picture may change: nothing can be added, also not by a
     // press that reaches the page before the button is drawn as disabled.
@@ -347,6 +355,7 @@ describe("ImportDetailPage review", () => {
     ]));
     await waitFor(() => expect(api.postForm).toHaveBeenCalledWith("/imports/batch-1/picture", expect.any(FormData)));
     await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    showPicture(block);
     for (const button of adds()) expect(button).toBeEnabled();
     expect(api.post).not.toHaveBeenCalled();
   });
@@ -380,6 +389,71 @@ describe("ImportDetailPage review", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The item is being added");
   });
 
+  it("adds no item with a picture that this browser did not show, and still adds it without the picture", async () => {
+    signedIn = true;
+    const link = { product_url: "https://shop.example/p/1" };
+    server = batchOf([entry("e1", "Ladder")], {
+      metadata: { ...link, product_picture: { origin: "link", source_name: "shop.example", version: "v1" } },
+    });
+    vi.mocked(api.postForm).mockImplementation(async () => {
+      server = { ...server, metadata: { ...link, product_picture: { origin: "upload", version: "v2" } } };
+      return server as never;
+    });
+    vi.mocked(api.delete).mockImplementation(async () => {
+      server = { ...server, metadata: link };
+      return server as never;
+    });
+    renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Ladder" }));
+    const adds = () => [
+      ...screen.getAllByRole("button", { name: "Add 1 selected item" }),
+      within(row("Ladder")).getByRole("button", { name: "Add item" }),
+    ];
+    await within(block).findByRole("button", { name: "Remove picture" });
+
+    // The picture still loads: the user has not seen it.
+    for (const button of adds()) expect(button).toBeDisabled();
+    expect(within(block).getByRole("status")).toHaveTextContent("The picture is loading.");
+
+    // The browser could not load it. The item is not added with a picture nobody saw.
+    fireEvent.error(within(block).getByRole("img"));
+    expect(within(block).getByRole("alert")).toHaveTextContent("The picture could not be shown here");
+    expect(within(block).queryByRole("img")).not.toBeInTheDocument();
+    for (const button of adds()) {
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(api.post).not.toHaveBeenCalled();
+    // The rest of the row still works: it can be corrected, skipped or rejected.
+    expect(within(row("Ladder")).getByRole("textbox", { name: "Name of Ladder" })).toBeEnabled();
+    expect(within(row("Ladder")).getByRole("button", { name: /Skip/ })).toBeEnabled();
+
+    // A replacement: uploaded, but not shown yet. Still nothing can be added.
+    for (const name of ["Replace picture", "Remove picture"]) {
+      expect(within(block).getByRole("button", { name })).toBeEnabled();
+    }
+    fireEvent.paste(block, { clipboardData: { files: [new File(["png"], "copied.png", { type: "image/png" })] } });
+    await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    expect(within(block).queryByRole("alert")).not.toBeInTheDocument();
+    for (const button of adds()) expect(button).toBeDisabled();
+    // This one could not be shown either.
+    fireEvent.error(within(block).getByRole("img"));
+    expect(within(block).getByRole("alert")).toHaveTextContent("The picture could not be shown here");
+    for (const button of adds()) expect(button).toBeDisabled();
+
+    // Without the picture the item can be added, and the server is told there is none.
+    await userEvent.click(within(block).getByRole("button", { name: "Remove picture" }));
+    await waitFor(() => expect(block).toHaveTextContent("The item is added without a picture."));
+    for (const button of adds()) expect(button).toBeEnabled();
+    await userEvent.click(within(row("Ladder")).getByRole("button", { name: "Add item" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.post).mock.calls[0]![1]).toEqual({
+      entries: [expect.objectContaining({ id: "e1", action: "import" })],
+      product_picture_version: null,
+    });
+  });
+
   it("shows the picture again when it was changed elsewhere, and adds nothing", async () => {
     signedIn = true;
     const metadata = (version: string) => ({
@@ -393,10 +467,14 @@ describe("ImportDetailPage review", () => {
     });
     renderPage();
     const block = await screen.findByRole("region", { name: "Product picture" });
+    showPicture(block);
     await userEvent.click(within(row("Ladder")).getByRole("button", { name: "Add item" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/imports/batch-1/apply", expect.objectContaining({ product_picture_version: "v1" })));
-    // The row still waits, and the page now shows the picture the import has.
+    // The row still waits, and the page now shows the picture the import has. That one
+    // must be looked at before the item can be added.
     await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    expect(within(row("Ladder")).getByRole("button", { name: "Add item" })).toBeDisabled();
+    showPicture(block);
     expect(within(row("Ladder")).getByRole("button", { name: "Add item" })).toBeEnabled();
     const { toast } = await import("sonner");
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("was changed after you looked at it"));

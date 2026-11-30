@@ -395,12 +395,46 @@ describe("AssistantPage", () => {
     // Nothing to edit: the picture is applied or cancelled.
     expect(within(card).queryByRole("button", { name: /Edit/ })).not.toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Cancel proposal" })).toBeEnabled();
+    // The picture is applied only after this browser has shown it.
+    expect(within(card).getByRole("button", { name: "Apply" })).toBeDisabled();
+    fireEvent.load(within(card).getByRole("img", { name: "The picture for Heavy drill" }));
     expect(api.post).not.toHaveBeenCalled();
     await userEvent.click(within(card).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(
       "/assistant/actions/proposals/picture-1/apply", expect.anything(), expect.anything(),
     ));
     expect(await within(card).findByText("Added the picture to Heavy drill.")).toBeVisible();
+  });
+
+  it("does not apply a picture proposal whose picture could not be shown", async () => {
+    const proposal = {
+      id: "picture-2", kind: "attach_item_image", state: "ready", scope_label: "Home",
+      targets: [{ id: "item-drill", name: "Heavy drill" }], destination: null, before: { image: null },
+      changes: { item_id: "item-drill", image_id: "image-9", thumbnail_url: "/api/v1/item-images/image-9/thumbnail", source_name: "shop.example" },
+    };
+    vi.mocked(createToolRun).mockResolvedValue({
+      id: "run-picture-2", parent_id: null, household_id: "house-1", property_id: null,
+      query: "Add photo from this link to the item", state: "awaiting_approval", generation: 1,
+      message: "The picture is ready to check.", answer: "The picture is ready to check.",
+      steps: [{
+        call: { name: "attach_item_image_from_link", arguments: { item_id: "item-drill" } },
+        result: { summary: "Picture ready.", references: [], proposal },
+      }],
+      model_calls: 2, max_model_calls: 8, can_retry: false, worker_available: null,
+    });
+    vi.mocked(api.post).mockReset().mockResolvedValue({ id: "picture-2", state: "cancelled" });
+    renderPage("/assistant", { id: "picture-2", text: "Add photo from this link to the item" });
+    const card = await screen.findByLabelText("Action review");
+    fireEvent.error(within(card).getByRole("img", { name: "The picture for Heavy drill" }));
+    expect(within(card).getByRole("alert")).toHaveTextContent("The picture could not be shown, so it cannot be applied.");
+    expect(within(card).getByRole("button", { name: "Apply" })).toBeDisabled();
+    fireEvent.click(within(card).getByRole("button", { name: "Apply" }));
+    expect(api.post).not.toHaveBeenCalled();
+    // The proposal can still be cancelled.
+    await userEvent.click(within(card).getByRole("button", { name: "Cancel proposal" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(
+      "/assistant/actions/proposals/picture-2/cancel", undefined, expect.anything(),
+    ));
   });
 
   it.each([
@@ -455,11 +489,51 @@ describe("AssistantPage", () => {
     await user.click(screen.getByRole("button", { name: "Send question" }));
     const again = await screen.findByRole("group", { name: "Confirm the picture for this item" });
     await user.click(within(again).getByRole("radio", { name: kind }));
+    // The picture is saved only after this browser has shown it.
+    expect(within(again).getByRole("button", { name: "Add picture" })).toBeDisabled();
+    fireEvent.load(within(again).getByRole("img"));
     await user.click(within(again).getByRole("button", { name: "Add picture" }));
     await waitFor(() => expect(api.postForm).toHaveBeenCalledWith(path, expect.any(FormData)));
     expect((vi.mocked(api.postForm).mock.calls[0]?.[1] as FormData).get(field)).toBeInstanceOf(File);
     await waitFor(() => expect(screen.queryByText("copied.png")).not.toBeInTheDocument());
     expect(createToolRun).not.toHaveBeenCalled();
+  });
+
+  it("does not put an image on the item when it cannot be shown first", async () => {
+    const user = userEvent.setup();
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = vi.fn(() => "blob:unreadable");
+    URL.revokeObjectURL = vi.fn();
+    onTestFinished(() => {
+      URL.createObjectURL = original.create;
+      URL.revokeObjectURL = original.revoke;
+    });
+    function ItemPage() {
+      useRegisterAssistantPageContext([{ kind: "item", id: item.id, name: item.name }]);
+      return <AssistantPage embedded onInitialRequestHandled={() => undefined} />;
+    }
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[`/items/${item.id}`]}>
+          <SearchSessionProvider>
+            <AssistantConversationProvider>
+              <AddItemsProvider><ItemPage /></AddItemsProvider>
+            </AssistantConversationProvider>
+          </SearchSessionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const input = await screen.findByRole("textbox", { name: "Ask the Housetory assistant" });
+    fireEvent.paste(input, { clipboardData: { files: [new File(["heic"], "copied.heic", { type: "image/heic" })] } });
+    await user.click(await screen.findByRole("radio", { name: `Picture for ${item.name}` }));
+    await user.click(screen.getByRole("button", { name: "Send question" }));
+    const confirm = await screen.findByRole("group", { name: "Confirm the picture for this item" });
+    fireEvent.error(within(confirm).getByRole("img"));
+    expect(within(confirm).getByRole("alert")).toHaveTextContent("This picture cannot be shown here");
+    expect(within(confirm).getByRole("button", { name: "Add picture" })).toBeDisabled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Add picture" }));
+    expect(api.postForm).not.toHaveBeenCalled();
+    expect(within(confirm).getByRole("button", { name: "Cancel" })).toBeEnabled();
   });
 
   it("shows a prepared proposal only when the request has ended, and says that work goes on", async () => {

@@ -163,6 +163,13 @@ export function AssistantPage({
   const pictureItem = pageReferences.length === 1 && pageReferences[0]?.kind === "item"
     ? pageReferences[0] : null;
   const [pictureConfirm, setPictureConfirm] = React.useState(false);
+  // A picture is saved only after this browser has really shown it. Kept by what was
+  // shown: the address of the attached image, or the proposal of a picture card.
+  const [shownPictures, setShownPictures] = React.useState<Record<string, boolean>>({});
+  const pictureShown = React.useCallback((key: string, ok: boolean) => {
+    setShownPictures((current) => (current[key] === ok ? current : { ...current, [key]: ok }));
+  }, []);
+  const attachmentShown = attachmentUrl ? shownPictures[attachmentUrl] : false;
   const [pictureKind, setPictureKind] = React.useState<"reference" | "photo">("reference");
   React.useEffect(() => {
     setPictureConfirm(false);
@@ -170,7 +177,7 @@ export function AssistantPage({
   const confirmingPicture = pictureConfirm && Boolean(attachment) && Boolean(pictureItem);
 
   const saveItemPicture = async () => {
-    if (!attachment || !pictureItem || capturePending) return;
+    if (!attachment || !pictureItem || capturePending || attachmentShown !== true) return;
     setCapturePending(true);
     setCaptureError(null);
     try {
@@ -840,8 +847,12 @@ export function AssistantPage({
                               src={String(message.action.proposal.changes.thumbnail_url ?? "")}
                               alt={`The picture for ${message.action.proposal.targets[0]?.name ?? "the item"}`}
                               className="size-40 rounded-xl border border-border/70 bg-white object-contain"
+                              onLoad={() => pictureShown(message.action!.proposal.id, true)}
                               // A cancelled picture is removed, so it can no longer be shown.
-                              onError={(event) => { event.currentTarget.hidden = true; }}
+                              onError={(event) => {
+                                event.currentTarget.hidden = true;
+                                pictureShown(message.action!.proposal.id, false);
+                              }}
                             />
                             <dl className="grid grid-cols-2 gap-2 text-sm">
                               <dt>From</dt>
@@ -1025,9 +1036,19 @@ export function AssistantPage({
                               Edit destination
                             </Button>
                           )}
+                          {message.action.proposal.kind === ITEM_IMAGE_PROPOSAL_KIND
+                            && shownPictures[message.action.proposal.id] === false && (
+                            <p role="alert" className="w-full text-sm text-destructive">
+                              The picture could not be shown, so it cannot be applied. Cancel this proposal and
+                              ask for the picture again.
+                            </p>
+                          )}
                           <Button
                             type="button"
-                            disabled={message.action.pending || message.action.editing || Boolean(message.action.conflict)}
+                            disabled={message.action.pending || message.action.editing || Boolean(message.action.conflict)
+                              // A picture is applied only after it was really shown here.
+                              || (message.action.proposal.kind === ITEM_IMAGE_PROPOSAL_KIND
+                                && shownPictures[message.action.proposal.id] !== true)}
                             onClick={() => {
                               const proposal = message.action?.proposal;
                               if (!proposal) return;
@@ -1149,8 +1170,10 @@ export function AssistantPage({
             {confirmingPicture && attachment && pictureItem && (
               <div role="group" aria-label="Confirm the picture for this item" className="mb-2 rounded-xl border border-brass/40 bg-brass-soft/20 p-3">
                 <div className="flex items-start gap-3">
-                  {attachmentUrl && (
-                    <img src={attachmentUrl} alt={`The picture that will be added to ${pictureItem.name}`} className="size-24 shrink-0 rounded-lg border border-border/70 bg-white object-contain" />
+                  {attachmentUrl && attachmentShown !== false && (
+                    <img src={attachmentUrl} alt={`The picture that will be added to ${pictureItem.name}`} className="size-24 shrink-0 rounded-lg border border-border/70 bg-white object-contain"
+                      onLoad={() => pictureShown(attachmentUrl, true)}
+                      onError={() => pictureShown(attachmentUrl, false)} />
                   )}
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="break-words text-sm">
@@ -1169,8 +1192,14 @@ export function AssistantPage({
                     </label>
                   </div>
                 </div>
+                {(!attachmentUrl || attachmentShown === false) && (
+                  <p role="alert" className="mt-2 text-xs text-destructive">
+                    This picture cannot be shown here, so it is not added from here. You can add it on the
+                    item&apos;s page with Add photo.
+                  </p>
+                )}
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button type="button" disabled={capturePending} onClick={() => void saveItemPicture()}>
+                  <Button type="button" disabled={capturePending || attachmentShown !== true} onClick={() => void saveItemPicture()}>
                     Add picture
                   </Button>
                   <Button type="button" variant="outline" disabled={capturePending} onClick={() => setPictureConfirm(false)}>

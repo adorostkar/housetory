@@ -290,6 +290,12 @@ Rules:
   private copy.
 - A real photo always comes first. If the item has one, no reference picture is
   added.
+- A picture is saved only after the browser has really shown it. While it loads,
+  and when it could not be loaded, the item cannot be added with it in the
+  review, the assistant's card cannot be applied, and a pasted image cannot be
+  added. In the review, **Remove picture** and **Replace picture** still work,
+  so the item can be added without the picture; editing, Skip and Reject of the
+  row work too.
 - In the review of an import, the item is added only with the picture the user
   looked at. While the picture is being replaced or removed, nothing can be
   added. For **Paste picture** this starts at the press, because the browser may
