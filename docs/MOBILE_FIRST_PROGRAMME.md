@@ -389,6 +389,9 @@ What was built:
   or Return; small photos that open full screen; then tabs: Contents (for items
   that hold things), Info, Documents, Loans, History. Photo source details are
   under "Manage photos". Record details are folded.
+  **Later (issue #3):** the cover photo now stands beside the name, the place
+  is one row with Move and Lend, and a loan line says "On loan to [name]". See
+  [`ITEM_FORM_AND_FILES.md`](ITEM_FORM_AND_FILES.md), "Easier to scan".
 - **Item panel on desktop.** On screens 1200 px and wider an item opens beside
   the page it was opened from. Editing opens in the same panel. The list stays
   where it was. Below 1200 px the item is a full page.

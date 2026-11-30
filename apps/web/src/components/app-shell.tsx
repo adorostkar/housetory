@@ -471,7 +471,9 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
           // With a touch keyboard open (a tablet held sideways) the panel ends where the
           // keyboard begins. Its top stays where it is: a panel that followed the visible
           // part down the page would carry the focused field away from it again.
-          className="fixed right-0 top-0 z-30 h-[calc(var(--visual-viewport-top,0px)+var(--visual-viewport-height,100dvh))] overflow-y-auto overscroll-contain scroll-pb-24 scroll-pt-4 border-l border-border/70 bg-background px-6 pb-10 pt-6 [[data-keyboard]_&]:scroll-pb-0 [[data-keyboard]_&]:pb-2"
+          // The Save bar of a form stands 2.5rem above the lower edge and is some 73 px
+          // high. A field that gets the focus stops above it (scroll-pb-32).
+          className="fixed right-0 top-0 z-30 h-[calc(var(--visual-viewport-top,0px)+var(--visual-viewport-height,100dvh))] overflow-y-auto overscroll-contain scroll-pb-32 scroll-pt-4 border-l border-border/70 bg-background px-6 pb-10 pt-6 [[data-keyboard]_&]:scroll-pb-0 [[data-keyboard]_&]:pb-2"
           // The bar does not reach under the panel, so nothing in it needs to clear the bar.
           style={{ width: PANEL_WIDTH, "--shell-bar-height": "0px" } as React.CSSProperties}
         >

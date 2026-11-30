@@ -6,8 +6,8 @@
 > ([`MOBILE_FIRST_PROGRAMME.md`](MOBILE_FIRST_PROGRAMME.md)) replaced more of
 > what this file describes: the search field is now in the bottom bar; the
 > Overview page was removed (its totals are on Purchases, its warranty watch on
-> Warranties); the item page shows the loan state in a **Right now** row and
-> photos as a strip of thumbnails; and the AI assistant is no longer read-only
+> Warranties); the item page shows the loan state in a line under the place and
+> the cover photo beside the name; and the AI assistant is no longer read-only
 > (it can apply a clearly stated edit or move of one item, with Undo). The text
 > below is the record of this milestone as it was built.
 

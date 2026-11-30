@@ -785,7 +785,7 @@ test("items, an item and the item form", async ({ browser, request }, testInfo) 
           await expect(page.getByLabel("Item name")).toBeVisible();
           await audit.check(`${screen}, closed`);
           await open(page.getByRole("button", { name: /^Place/ }));
-          for (const part of [/^Identity & organisation/, /^Purchase/, /^Warranty/]) {
+          for (const part of [/^Item details/, /^Purchase/, /^Warranty/]) {
             await open(page.getByRole("button", { name: part }));
           }
           await expect(page.getByLabel("Brand")).toBeVisible();

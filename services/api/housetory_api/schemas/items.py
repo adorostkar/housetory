@@ -93,7 +93,8 @@ class ItemCreate(BaseModel):
     model: trimmed(1, 120) | None = None
     serial_number: trimmed(1, 200) | None = None
     quantity: int = Field(default=1, ge=0, le=1_000_000)
-    condition: ItemCondition = ItemCondition.GOOD
+    # Not recorded until someone sets it.
+    condition: ItemCondition = ItemCondition.UNKNOWN
     room_id: uuid.UUID | None = None
     storage_location_id: uuid.UUID | None = None
     category_id: uuid.UUID | None = None

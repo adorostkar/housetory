@@ -221,11 +221,17 @@ beforeEach(() => {
 });
 
 describe("ItemForm optional sections", () => {
-  it("shows essentials and compact summaries without rendering hidden fields", () => {
+  it("shows name, quantity and place first, and compact summaries without rendering hidden fields", () => {
     renderForm();
-    expect(screen.getByRole("heading", { name: "The essentials" })).toBeVisible();
-    expect(screen.getByLabelText("Item name")).toBeVisible();
-    expect(screen.getByLabelText("Quantity")).toBeVisible();
+    // The first card has no heading and no instructions of its own.
+    expect(screen.queryByRole("heading", { name: "The essentials" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/come first/)).not.toBeInTheDocument();
+    const first = screen.getByTestId("item-form-basics");
+    expect(within(first).getByLabelText("Item name")).toBeVisible();
+    expect(within(first).getByLabelText("Quantity")).toBeVisible();
+    expect(within(first).getByRole("button", { name: /^Place/ })).toBeVisible();
+    expect(screen.queryByLabelText("Condition")).not.toBeInTheDocument();
+    expect(screen.getByText(/Stanley Pro-Stack · .*Good condition/)).toBeVisible();
     expect(screen.getByTestId("item-place-summary")).toHaveTextContent(
       "Workshop › SHELF-001 · Tool shelf",
     );
@@ -266,9 +272,7 @@ describe("ItemForm optional sections", () => {
     renderForm(null, packItem);
     expect(screen.getByLabelText("Item name")).toHaveValue("Toolbox");
     expect(screen.getByLabelText("Quantity")).toHaveValue(1);
-    const identityToggle = screen.getByRole("button", {
-      name: /Identity & organisation/,
-    });
+    const identityToggle = screen.getByRole("button", { name: /^Item details/ });
     expect(identityToggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(identityToggle);
     expect(identityToggle).toHaveAttribute("aria-expanded", "true");
@@ -320,6 +324,8 @@ describe("ItemForm optional sections", () => {
 
     const footer = screen.getByTestId("item-form-footer");
     expect(footer).toHaveClass("sticky");
+    // Marks the bar for the page: focused fields stop above it, and a tap on it keeps the keyboard.
+    expect(footer).toHaveAttribute("data-save-bar");
     expect(footer.className).toContain("var(--shell-bar-height,0px)+var(--keyboard-inset,0px)");
     expect(within(footer).getByRole("button", { name: "Add to your home" })).toBeVisible();
     expect(within(footer).getByRole("button", { name: "Cancel" })).toBeVisible();
@@ -426,7 +432,7 @@ describe("ItemForm optional sections", () => {
     const sections = screen.getByTestId("optional-form-sections");
     const sectionButtons = within(sections).getAllByRole("button");
     expect(sectionButtons.map((button) => button.textContent)).toEqual([
-      expect.stringContaining("Identity & organisation"),
+      expect.stringContaining("Item details"),
       expect.stringContaining("Purchase"),
       expect.stringContaining("Earlier estimate"),
       expect.stringContaining("Warranty"),
@@ -587,9 +593,54 @@ describe("ItemForm optional sections", () => {
     expect(preview).not.toHaveTextContent("package total");
   });
 
+  it("starts a new item without a condition and without item details", async () => {
+    vi.mocked(api.post).mockResolvedValue({ item });
+    renderForm(null);
+    const details = screen.getByRole("button", { name: /^Item details/ });
+    expect(details).toHaveTextContent("No item details recorded.");
+    expect(screen.getByRole("button", { name: /^Purchase/ })).toHaveTextContent(
+      "No purchase recorded.",
+    );
+    expect(screen.getByRole("button", { name: /^Warranty/ })).toHaveTextContent(
+      "No warranty recorded.",
+    );
+
+    await userEvent.click(details);
+    const condition = screen.getByLabelText<HTMLSelectElement>("Condition");
+    expect(condition).toHaveValue("unknown");
+    expect(within(condition).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Not set", "New", "Excellent", "Good", "Fair", "Poor",
+    ]);
+
+    await userEvent.type(screen.getByLabelText("Item name"), "Kettle");
+    await userEvent.click(screen.getByRole("button", { name: "Add to your home" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(vi.mocked(api.post).mock.calls[0]![1]).toMatchObject({
+      name: "Kettle",
+      condition: "unknown",
+    });
+  });
+
+  it("keeps a saved condition until it is cleared in Item details", async () => {
+    const kept = renderForm();
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.patch).mock.calls[0]![1]).toMatchObject({ condition: "good" });
+    kept.unmount();
+
+    renderForm();
+    const details = screen.getByRole("button", { name: /^Item details/ });
+    await userEvent.click(details);
+    await userEvent.selectOptions(screen.getByLabelText("Condition"), "Not set");
+    expect(details).not.toHaveTextContent("condition");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.patch).mock.calls[1]![1]).toMatchObject({ condition: "unknown" });
+  });
+
   it("expands identity fields and keeps focus/keyboard operation", async () => {
     renderForm();
-    const identity = screen.getByRole("button", { name: /Identity & organisation/ });
+    const identity = screen.getByRole("button", { name: /^Item details/ });
     identity.focus();
     await userEvent.keyboard("{Enter}");
     expect(screen.getByLabelText(/Brand/)).toHaveValue("Stanley");

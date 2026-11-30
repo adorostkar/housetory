@@ -1284,7 +1284,7 @@ test.describe("mobile responsive", () => {
     await page.waitForTimeout(300);
     await measureDialog(lendDialog);
     await page.keyboard.press("Escape");
-    // "Right now" on the item page has the Return button of the open loan.
+    // The loan line on the item page has the Return button of the open loan.
     await page.getByRole("main").getByRole("button", { name: /^Return\b/ }).first().click();
     const returnDialog = page.getByRole("dialog", { name: /Return from/ });
     await expect(returnDialog).toBeVisible();
