@@ -15,12 +15,17 @@ photographs, change inventory facts, or count as a stocktake/evidence observatio
 The detail page always uses the actual photo gallery first. Non-photographic
 imagery is shown only when no actual photo exists, with an explicit
 `Reference image` or `AI illustration` label. The item card/list thumbnail
-follows the same priority. On the item page, actual photos and the
-representative reference/AI image are small square thumbnails (96 px) in one
-strip, with `object-contain`, so nothing is cropped. A photo thumbnail opens the
-photo full screen. The image-source controls (**Find online image**, **Use
+follows the same priority. On the item page, the cover photo or the
+representative reference/AI image is one square tile beside the name (112 px on
+a phone, 128 px on wider screens, 96 px on a 320 px screen), with `object-contain`, so nothing is
+cropped. The cover opens the photos full screen. A reference image or AI
+illustration opens full size the same way. The viewer then names it
+(`Reference image of …`, `AI illustration of …`) and never calls it a
+photograph. The other thumbnails (96 px),
+the Add photo tile and the image-source controls (**Find online image**, **Use
 icon**, **Image details**, remove) are behind **Manage photos**; a viewer sees
-the same place as **About the image**.
+the same place as **About the image**. Without any image, the tile beside the
+name shows the category icon and adds the first photo.
 Reference/AI images cannot stretch the frame through intrinsic height or flex.
 Public reference images sit on a consistent white canvas in card, row and detail
 frames so white product backgrounds blend cleanly in either theme. Files are not

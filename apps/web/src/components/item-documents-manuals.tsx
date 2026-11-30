@@ -316,7 +316,7 @@ export function ItemDocumentsAndManuals({ item }: { item: ItemDetail }) {
           Online manual search is configured.{" "}
           <button
             type="button"
-            className="underline underline-offset-4 hover:text-foreground"
+            className="underline underline-offset-4 hover:text-foreground coarse:inline-flex coarse:min-h-11 coarse:items-center"
             onClick={openManualLibrary}
           >
             Confirm the exact model to unlock it

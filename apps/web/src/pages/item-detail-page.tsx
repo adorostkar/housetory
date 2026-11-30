@@ -8,9 +8,11 @@ import {
   ClipboardCheck,
   Copy,
   FileText,
+  Gauge,
   HandCoins,
   Hash,
   History,
+  MapPin,
   MoreHorizontal,
   MoveRight,
   Pencil,
@@ -63,6 +65,7 @@ import {
   useItem,
   useItemHistory,
   useItemLoans,
+  useProperties,
   useRooms,
   useSession,
 } from "@/lib/queries";
@@ -118,6 +121,7 @@ export function ItemDetailPage({
       : [],
   );
   const roomsQuery = useRooms();
+  const propertiesQuery = useProperties();
   const navigate = useNavigate();
   const invalidate = useInvalidateInventory();
   const canWrite = useCanWrite();
@@ -186,10 +190,14 @@ export function ItemDetailPage({
     return (
       <div className="mx-auto w-full max-w-xl" aria-busy="true" aria-label="Loading">
         {closeControl}
-        <Skeleton className="mt-3 h-8 w-2/3" />
-        <Skeleton className="mt-3 h-4 w-1/3" />
-        <Skeleton className="mt-5 h-28 rounded-2xl" />
-        <Skeleton className="mt-4 size-24 rounded-xl" />
+        <div className="mt-2 flex items-start gap-3.5">
+          <Skeleton className="size-24 shrink-0 rounded-xl min-[360px]:size-28 sm:size-32" />
+          <div className="min-w-0 flex-1">
+            <Skeleton className="h-8 w-2/3" />
+            <Skeleton className="mt-3 h-4 w-1/2" />
+          </div>
+        </div>
+        <Skeleton className="mt-4 h-11 rounded-xl" />
         <Skeleton className="mt-5 h-40 rounded-2xl" />
       </div>
     );
@@ -213,6 +221,8 @@ export function ItemDetailPage({
   const available = loanSummary?.available_quantity ?? Math.max(item.quantity - onLoan, 0);
   const warrantyStatus = item.warranty?.status ?? "unknown";
   const locationTrail = item.location_path;
+  // One home needs no name in front of the room.
+  const showProperty = (propertiesQuery.data?.items.length ?? 0) > 1;
   const roomTrail = item.room
     ? roomPath(roomsQuery.data?.items ?? [], item.room.id)
     : [];
@@ -234,14 +244,13 @@ export function ItemDetailPage({
     purchaseUnitCents != null &&
     item.purchase?.price_cents != null &&
     item.purchase.price_cents % item.quantity !== 0;
-  const canLend = canWrite && !item.is_archived;
+  const placeLink =
+    "underline-offset-4 hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center";
   const quietLine = [
     item.quantity === 1 ? "1 piece" : `${item.quantity} pieces`,
     item.category?.name,
     [item.brand, item.model].filter(Boolean).join(" "),
   ].filter(Boolean);
-  const rowLabel =
-    "text-2xs font-semibold uppercase tracking-[0.1em] text-muted-foreground";
 
   return (
     <article className="mx-auto w-full max-w-xl animate-fade-up">
@@ -345,124 +354,128 @@ export function ItemDetailPage({
         )}
       </div>
 
-      <header>
-        <h1 className="display-title-compact [overflow-wrap:anywhere]">{item.name}</h1>
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-          <span>{quietLine.join(" · ")}</span>
-          {item.is_archived && (
-            <Badge
-              variant="secondary"
-              title={item.disposed_on ? `Recorded ${item.disposed_on}` : undefined}
-            >
-              {item.disposition
-                ? ITEM_DISPOSITION_LABELS[item.disposition]
-                : "Archived"}
-            </Badge>
-          )}
-        </p>
-      </header>
+      <PhotoGallery
+        item={item}
+        representative={item.representative_image}
+        heading={
+          <header>
+            <h1 className="display-title-compact [overflow-wrap:anywhere]">{item.name}</h1>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{quietLine.join(" · ")}</span>
+              {item.is_archived && (
+                <Badge
+                  variant="secondary"
+                  title={item.disposed_on ? `Recorded ${item.disposed_on}` : undefined}
+                >
+                  {item.disposition
+                    ? ITEM_DISPOSITION_LABELS[item.disposition]
+                    : "Archived"}
+                </Badge>
+              )}
+            </p>
+          </header>
+        }
+      >
+        <ItemImageControls itemId={item.id} />
+      </PhotoGallery>
 
       <section
         aria-label="Place and availability"
-        className="surface mt-4 divide-y divide-border/60"
+        className="mt-2 divide-y divide-border/60 border-y border-border/60"
       >
-        <div className="px-4 py-3">
-          <p className={rowLabel}>Lives in</p>
-          <div className="mt-1 flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-0.5 pt-0.5 text-sm leading-snug">
-                {item.household && (
-                  <>
-                    <span className="font-medium text-foreground/80">
-                      {item.household.name}
-                    </span>
-                    <ChevronRight className="size-3 text-muted-foreground" />
-                  </>
-                )}
-                {item.property && (
-                  <>
-                    <span className="font-medium text-foreground/80">
-                      {item.property.name}
-                    </span>
-                    {item.room && (
-                      <ChevronRight className="size-3 text-muted-foreground" />
-                    )}
-                  </>
-                )}
-                {item.room ? (
-                  <span className="flex flex-wrap items-center gap-1">
-                    {roomTrail.length > 0 ? (
-                      roomTrail.map((room, index) => (
-                        <span
-                          key={room.id}
-                          className="inline-flex items-center gap-1"
-                        >
-                          {index > 0 && (
-                            <ChevronRight className="size-3 text-muted-foreground" />
-                          )}
-                          <Link
-                            to={`/rooms/${room.id}`}
-                            className="underline-offset-4 hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
-                          >
-                            {room.name}
-                          </Link>
-                        </span>
-                      ))
-                    ) : (
-                      <Link
-                        to={`/rooms/${item.room.id}`}
-                        className="underline-offset-4 hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
-                      >
-                        {item.room.name}
+        <div
+          data-testid="item-location-row"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5"
+        >
+          <div className="flex min-w-0 flex-auto items-start gap-1.5 text-sm leading-snug">
+            <MapPin
+              className="mt-0.5 size-4 shrink-0 text-muted-foreground coarse:mt-3.5"
+              aria-hidden="true"
+            />
+            <span className="sr-only">Place:</span>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
+              {showProperty && item.property && (
+                <>
+                  <span className="text-muted-foreground">{item.property.name}</span>
+                  <ChevronRight className="size-3 text-muted-foreground" />
+                </>
+              )}
+              {!item.room && (
+                <span className="text-muted-foreground coarse:flex coarse:min-h-11 coarse:items-center">
+                  Not assigned
+                </span>
+              )}
+              {item.room &&
+                (roomTrail.length > 0 ? (
+                  roomTrail.map((room, index) => (
+                    <span key={room.id} className="inline-flex items-center gap-1">
+                      {index > 0 && <ChevronRight className="size-3 text-muted-foreground" />}
+                      <Link to={`/rooms/${room.id}`} className={placeLink}>
+                        {room.name}
                       </Link>
-                    )}
-                    {locationTrail.length > 0
-                      ? locationTrail.map((location) => (
-                          <span
-                            key={location.id}
-                            className="inline-flex items-center gap-1"
-                          >
-                            <ChevronRight className="size-3 text-muted-foreground" />
-                            <Link
-                              to={
-                                location.is_container
-                                  ? `/containers/${location.id}`
-                                  : `/rooms/${item.room?.id}?location_id=${location.id}`
-                              }
-                              className="underline-offset-4 hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
-                            >
-                              {locationLabel(location)}
-                            </Link>
-                          </span>
-                        ))
-                      : item.location && (
-                          <>
-                            <ChevronRight className="size-3 text-muted-foreground" />
-                            <span>{locationLabel(item.location)}</span>
-                          </>
-                        )}
-                  </span>
+                    </span>
+                  ))
                 ) : (
-                  <span className="text-muted-foreground">Not assigned</span>
-                )}
+                  <Link to={`/rooms/${item.room.id}`} className={placeLink}>
+                    {item.room.name}
+                  </Link>
+                ))}
+              {item.room &&
+                (locationTrail.length > 0
+                  ? locationTrail.map((location) => (
+                      <span key={location.id} className="inline-flex items-center gap-1">
+                        <ChevronRight className="size-3 text-muted-foreground" />
+                        <Link
+                          to={
+                            location.is_container
+                              ? `/containers/${location.id}`
+                              : `/rooms/${item.room?.id}?location_id=${location.id}`
+                          }
+                          className={placeLink}
+                        >
+                          {locationLabel(location)}
+                        </Link>
+                      </span>
+                    ))
+                  : item.location && (
+                      <>
+                        <ChevronRight className="size-3 text-muted-foreground" />
+                        <span>{locationLabel(item.location)}</span>
+                      </>
+                    ))}
+            </span>
           </div>
           {canWrite && !item.is_archived && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-11 shrink-0"
-              onClick={() => setMoveOpen(true)}
-            >
-              <MoveRight />
-              Move
-            </Button>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="px-3"
+                onClick={() => setMoveOpen(true)}
+              >
+                <MoveRight />
+                Move
+              </Button>
+              {available > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="px-3"
+                  title="Record a borrower and due date without moving the item."
+                  onClick={() => setLendOpen(true)}
+                >
+                  <HandCoins />
+                  Lend
+                </Button>
+              )}
+            </div>
           )}
-          </div>
         </div>
-        <div className="px-4 py-3">
-          <p className={rowLabel}>Right now</p>
-          <div className="mt-1 min-w-0 space-y-2">
-            {onLoan > 0 && loanSummary && (
+        {onLoan > 0 && (
+          <div className="py-2">
+            {loanSummary ? (
               <ItemLoanStatus
                 ownedQuantity={item.quantity}
                 atHomeQuantity={available}
@@ -470,55 +483,14 @@ export function ItemDetailPage({
                 canWrite={canWrite}
                 onReturnLoan={setReturnLoan}
               />
-            )}
-            {onLoan > 0 && !loanSummary && (
-              <p className="pt-0.5 text-sm font-medium">
+            ) : (
+              <p className="text-sm font-medium">
                 {onLoan} of {item.quantity} on loan
               </p>
             )}
-            {(onLoan <= 0 || available > 0) && (
-              <div className="flex items-start justify-between gap-3">
-                <p className="pt-0.5 text-sm leading-snug">
-                  {item.is_archived ? (
-                    <span className="text-muted-foreground">No longer owned</span>
-                  ) : onLoan > 0 ? (
-                    <span className="text-muted-foreground">
-                      {available} here
-                    </span>
-                  ) : (
-                    <>
-                      <span className="font-medium">Here</span>
-                      {item.quantity > 1 && (
-                        <span className="text-muted-foreground"> · all {item.quantity}</span>
-                      )}
-                    </>
-                  )}
-                </p>
-                {canLend && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-11 shrink-0"
-                    disabled={available <= 0}
-                    title="Record a borrower and due date without moving the item."
-                    onClick={() => setLendOpen(true)}
-                  >
-                    <HandCoins />
-                    Lend
-                  </Button>
-                )}
-              </div>
-            )}
           </div>
-        </div>
+        )}
       </section>
-
-      <div className="mt-4">
-        <PhotoGallery item={item} representative={item.representative_image}>
-          <ItemImageControls itemId={item.id} />
-        </PhotoGallery>
-      </div>
 
       <div className="mt-3 min-w-0">
         <ItemDetailTabList
@@ -544,7 +516,7 @@ export function ItemDetailPage({
           {tab === "info" && (
             <section className="surface p-5">
               <h2 className="font-display text-[1.35rem] font-normal tracking-[-0.02em]">
-                About this item
+                Item details
               </h2>
               {item.description ? (
                 <p className="mt-3 whitespace-pre-line text-pretty text-sm leading-[1.75] text-muted-foreground [overflow-wrap:anywhere]">
@@ -603,11 +575,14 @@ export function ItemDetailPage({
                       · <span className="text-brass">on loan {onLoan}</span>
                     </span>
                   ) : (
-                    <span>
-                      {item.quantity} · {CONDITION_LABELS[item.condition]}
-                    </span>
+                    <span>{item.quantity}</span>
                   )}
                 </InfoRow>
+                {item.condition !== "unknown" && (
+                  <InfoRow icon={Gauge} label="Condition">
+                    {CONDITION_LABELS[item.condition]}
+                  </InfoRow>
+                )}
                   {item.last_verified && (
                     <InfoRow icon={ClipboardCheck} label="Last checked">
                       <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -952,7 +927,7 @@ export function ItemDetailPage({
                         ? "Purchase information is marked not applicable for this item."
                         : item.purchase_info_status === "unknown"
                           ? "Purchase information is explicitly marked unknown and still unresolved."
-                          : "No purchase information recorded."}
+                          : "No purchase recorded."}
                     </p>
                     <p className="text-2xs">
                       <Link

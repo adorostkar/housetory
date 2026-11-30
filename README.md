@@ -281,9 +281,10 @@ Tailscale is optional.
   left home. New loan can be started from the Loans page with an
   inventory search and current available stock; every outstanding row has direct
   Record return, separate View details and item navigation. Under its title the
-  item page has a **Right now** row that states the borrower and the quantities,
-  next to the **Lives in** row with the recorded room/container, and offers
-  Return directly (one button per loan when several are open). Borrower inputs
+  item page has one place row (room › container, with **Move** and **Lend**).
+  While units are lent, a line under it says "On loan to [name]" with the
+  quantities and offers Return directly (one button per loan when several are
+  open). Borrower inputs
   suggest existing household names from prior loan records, while any directly
   typed name is saved only with that loan; there is no person directory or Add
   person step. The Loans page has a person filter that composes with direction,

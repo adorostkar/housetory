@@ -182,7 +182,8 @@ test("contextual Add items keeps place and returns a useful origin", async ({
     .getByRole("link", { name: "or fill in the form yourself" })
     .click();
   await expect(page).toHaveURL(/\/items\/new\?/);
-  await expect(page.getByRole("heading", { name: "The essentials" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Add item" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "The essentials" })).toHaveCount(0);
   await expect(page.getByLabel("Room", { exact: true })).toHaveValue(roomId);
   await expect(page.getByLabel("Storage location", { exact: true })).toHaveValue(containerId);
   await expect(
@@ -230,7 +231,8 @@ test("editing only the name preserves collapsed shared purchase, warranty, value
   });
   const fixture = await createDisclosureFixture(request);
   await page.goto(`/items/${fixture.itemId}/edit`);
-  await expect(page.getByRole("heading", { name: "The essentials" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Edit item" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "The essentials" })).toHaveCount(0);
   await expect(page.getByText(/Shared purchase/)).toBeVisible();
   await expect(page.getByText(/Stanley · Document: Shared receipt/)).toBeVisible();
   await expect(page.getByText(/per unit · \$50/)).toBeVisible();
@@ -452,4 +454,106 @@ test("item form and detail stay usable at phone, tablet and desktop widths", asy
       () => document.documentElement.scrollWidth <= window.innerWidth + 1,
     ),
   ).toBe(true);
+});
+
+test("Condition lives in Item details, can be cleared and shows on the item only when set", async ({
+  page,
+  request,
+}) => {
+  const id = suffix();
+  const roomId = await createRoom(request, `Condition room ${id}`);
+  // A new item has no condition until someone records one.
+  const plainId = await createItem(request, `Condition unset ${id}`, roomId);
+  const recordedId = await createItem(request, `Condition recorded ${id}`, roomId, {
+    condition: "fair",
+  });
+
+  await page.goto(`/items/${plainId}`);
+  const info = page.getByRole("tabpanel");
+  await expect(info.getByRole("heading", { name: "Item details" })).toBeVisible();
+  await expect(info.getByText("Quantity", { exact: true })).toBeVisible();
+  await expect(info.getByText("Condition", { exact: true })).toHaveCount(0);
+
+  await page.goto(`/items/${recordedId}`);
+  await expect(info.getByText("Condition", { exact: true })).toBeVisible();
+  await expect(info.getByText("Fair", { exact: true })).toBeVisible();
+
+  await page.goto(`/items/${recordedId}/edit`);
+  await expect(page.getByRole("heading", { level: 1, name: "Edit item" })).toBeVisible();
+  // Name, quantity and place come first. Condition is not among them.
+  const first = page.getByTestId("item-form-basics");
+  await expect(first.getByLabel("Item name")).toBeVisible();
+  await expect(first.getByLabel("Quantity")).toBeVisible();
+  await expect(first.getByRole("button", { name: /^Place/ })).toBeVisible();
+  await expect(page.getByLabel("Condition")).toHaveCount(0);
+  const details = page.getByRole("button", { name: /^Item details/ });
+  await expect(details).toHaveAttribute("aria-expanded", "false");
+  await expect(details).toContainText("Fair condition");
+  await details.click();
+  const condition = page.getByLabel("Condition");
+  await expect(condition).toHaveValue("fair");
+  await expect(condition.locator("option").first()).toHaveText("Not set");
+  await condition.selectOption({ label: "Not set" });
+  await expect(details).not.toContainText("condition");
+  await page.getByRole("button", { name: "Save changes" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/items/${recordedId}$`));
+  await expect(info.getByText("Quantity", { exact: true })).toBeVisible();
+  await expect(info.getByText("Condition", { exact: true })).toHaveCount(0);
+  const saved = await request.get(`/api/v1/items/${recordedId}`, {
+    headers: await headers(request),
+  });
+  expect(((await saved.json()) as { item: { condition: string } }).item.condition).toBe("unknown");
+});
+
+test("the last section ends above the Save bar and a focused field is not under it", async ({
+  page,
+  request,
+}) => {
+  const fixture = await createDisclosureFixture(request);
+  // How far the element reaches under the sticky Save bar, in pixels.
+  const hiddenUnderSaveBar = (selector: string) =>
+    page.evaluate((target) => {
+      const element = document.querySelector(target)!.getBoundingClientRect();
+      const bar = document.querySelector('[data-testid="item-form-footer"]')!.getBoundingClientRect();
+      return Math.max(0, Math.round(element.bottom - bar.top));
+    }, selector);
+  // The page scrolls by itself; on a wide screen the item panel does.
+  const scrollTo = (end: "top" | "end") =>
+    page.evaluate((where) => {
+      const scroller = document.querySelector('[data-testid="item-panel"]') ?? document.scrollingElement!;
+      scroller.scrollTo({ top: where === "end" ? scroller.scrollHeight : 0, behavior: "instant" });
+    }, end);
+
+  for (const viewport of [
+    { width: 390, height: 700 },
+    { width: 1000, height: 700 },
+    { width: 1440, height: 700 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto(`/items/${fixture.itemId}/edit`);
+    const sections = page.getByTestId("optional-form-sections");
+    for (const part of [/^Item details/, /^Purchase/, /^Warranty/]) {
+      await sections.getByRole("button", { name: part }).click();
+    }
+    await expect(page.getByLabel(/Coverage notes/)).toBeVisible();
+
+    await scrollTo("end");
+    await expect
+      .poll(() => hiddenUnderSaveBar('[data-testid="optional-form-sections"] > section:last-child'), {
+        message: `${viewport.width}px: the last section ends above the Save bar`,
+      })
+      .toBe(0);
+
+    // A field that gets the focus from the keyboard stops above the Save bar.
+    for (const field of ["#item-brand", "#purchase-notes", "#warranty-start", "#warranty-notes"]) {
+      await scrollTo("top");
+      await page.locator(field).focus();
+      await expect
+        .poll(() => hiddenUnderSaveBar(field), {
+          message: `${viewport.width}px: ${field} is not under the Save bar`,
+        })
+        .toBe(0);
+    }
+  }
 });

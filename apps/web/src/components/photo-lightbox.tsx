@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { Photo } from "@/lib/types";
@@ -12,19 +12,31 @@ export function PhotoLightbox({
   initialPhotoId,
   onPhotoChange,
   itemName,
+  imageLabel,
+  onWhite = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  photos: Photo[];
+  photos: Array<Pick<Photo, "id" | "url" | "thumbnail_url">>;
   initialPhotoId: string | null;
   onPhotoChange?: (photoId: string) => void;
   itemName: string;
+  /**
+   * What the image is when it is not a photograph of the item: "Reference image" or
+   * "AI illustration". The viewer then uses that name and never says "photograph".
+   */
+  imageLabel?: string;
+  /** Reference images stand on white, as they do in the tiles. */
+  onWhite?: boolean;
 }) {
   const initialIndex = useMemo(() => {
     const index = photos.findIndex((photo) => photo.id === initialPhotoId);
     return index === -1 ? 0 : index;
   }, [initialPhotoId, photos]);
   const [index, setIndex] = useState(initialIndex);
+  // What had the focus when the viewer opened (the tile that was pressed). The dialog has
+  // no trigger of its own, so without this the focus is lost when the viewer closes.
+  const opener = useRef<HTMLElement | null>(null);
   // Start from the chosen photograph in the same render that opens the viewer. Doing
   // it in an effect would report the earlier photograph to the caller first.
   const [seen, setSeen] = useState({ open, initialIndex });
@@ -63,15 +75,29 @@ export function PhotoLightbox({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         hideClose
+        onOpenAutoFocus={() => {
+          const focused = document.activeElement;
+          opener.current = focused instanceof HTMLElement ? focused : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          const target = opener.current;
+          opener.current = null;
+          if (target?.isConnected && target !== document.body) {
+            event.preventDefault();
+            target.focus();
+          }
+        }}
         className="h-[100dvh] max-h-none w-screen max-w-none place-items-center gap-0 overflow-hidden rounded-none border-0 bg-[#0d0e0c]/95 p-0 text-white shadow-none"
       >
-        <DialogTitle className="sr-only">Photographs of {itemName}</DialogTitle>
+        <DialogTitle className="sr-only">
+          {imageLabel ? `${imageLabel} of ${itemName}` : `Photographs of ${itemName}`}
+        </DialogTitle>
 
         <button
           type="button"
           onClick={() => onOpenChange(false)}
           className="absolute right-4 top-4 z-20 flex size-10 items-center justify-center rounded-full bg-white/10 text-white/80 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 sm:right-6 sm:top-6"
-          aria-label="Close photograph viewer"
+          aria-label={imageLabel ? "Close image viewer" : "Close photograph viewer"}
         >
           <X className="size-5" />
         </button>
@@ -79,8 +105,15 @@ export function PhotoLightbox({
         <div className="relative flex size-full items-center justify-center px-4 py-16 sm:px-16">
           <img
             src={photo.url}
-            alt={`${itemName} photograph ${index + 1}`}
-            className="max-h-[calc(100dvh-9rem)] max-w-full rounded-lg object-contain shadow-2xl"
+            alt={
+              imageLabel
+                ? `${itemName} ${imageLabel.toLowerCase()}`
+                : `${itemName} photograph ${index + 1}`
+            }
+            className={cn(
+              "max-h-[calc(100dvh-9rem)] max-w-full rounded-lg object-contain shadow-2xl",
+              onWhite && "bg-white",
+            )}
           />
 
           {photos.length > 1 && (
@@ -108,7 +141,7 @@ export function PhotoLightbox({
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-gradient-to-t from-black/60 to-transparent px-5 pb-6 pt-16 sm:px-8">
           <p className="min-w-0 truncate text-xs text-white/65">{itemName}</p>
           <p className="shrink-0 text-2xs tabular-nums text-white/55">
-            {index + 1} / {photos.length}
+            {imageLabel ?? `${index + 1} / ${photos.length}`}
           </p>
         </div>
 

@@ -48,7 +48,7 @@ def test_item_condition_review_rejects_invalid_values(owner_client):
         json={"kind": "edit_item", "item_id": item["id"], "changes": {"condition": "broken"}},
     )
     assert response.status_code == 422
-    assert client.get(f"/api/v1/items/{item['id']}").json()["item"]["condition"] == "good"
+    assert client.get(f"/api/v1/items/{item['id']}").json()["item"]["condition"] == "unknown"
 
 
 def test_stale_item_proposal_can_be_refreshed_without_overwriting(owner_client):

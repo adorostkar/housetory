@@ -111,6 +111,36 @@ describe("useKeyboardInset", () => {
     }
   });
 
+  it("keeps the focus in the field for a tap on a bar that stands on the keyboard of an upright phone", () => {
+    const tap = (target: Element) => {
+      const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const field = document.body.appendChild(document.createElement("textarea"));
+    const bar = document.body.appendChild(document.createElement("div"));
+    bar.setAttribute("data-save-bar", "");
+    const save = bar.appendChild(document.createElement("button"));
+    const other = document.body.appendChild(document.createElement("button"));
+    try {
+      const view = show(699, 699, { height: 369, offsetTop: 0, width: 390 });
+      field.focus();
+      expect(tap(save)).toBe(true);
+      // The bar itself is not a button, and other buttons of the page are left alone.
+      expect(tap(bar)).toBe(false);
+      expect(tap(other)).toBe(false);
+      act(() => view.unmount());
+      // Without a software keyboard nothing moves, so the tap is left alone.
+      show(699, 699, { height: 699, offsetTop: 0, width: 390 });
+      field.focus();
+      expect(tap(save)).toBe(false);
+    } finally {
+      field.remove();
+      bar.remove();
+      other.remove();
+    }
+  });
+
   it("removes its values when it goes away", () => {
     const view = show(699, 699, { height: 369, offsetTop: 0 });
     act(() => view.unmount());

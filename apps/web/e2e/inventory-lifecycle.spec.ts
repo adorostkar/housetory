@@ -41,7 +41,7 @@ test("duplicate creates an independent unit and disposition preserves restorable
   await expect(page).toHaveURL(/\/items\/new\?duplicate_of=/);
   await expect(page.getByLabel("Item name")).toHaveValue(`Lifecycle backpack ${suffix}`);
   await expect(page.getByLabel("Quantity")).toHaveValue("1");
-  await page.getByRole("button", { name: /Identity & organisation/ }).click();
+  await page.getByRole("button", { name: /^Item details/ }).click();
   await expect(page.getByLabel(/^Serial number/)).toHaveValue("");
   await page.getByRole("button", { name: "Add to your home" }).click();
   await expect(page).toHaveURL(new RegExp(`/items/(?!${source.item.id})[0-9a-f-]+`));

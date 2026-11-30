@@ -212,11 +212,15 @@ def _web_query(item: Item, purpose: str) -> str:
         if purpose == "resale"
         else "new replacement price buy today"
     )
+    # A condition that was never recorded adds nothing to the search.
+    condition = None
+    if item.condition != "unknown":
+        condition = CONDITION_LABELS.get(item.condition, item.condition)
     parts = [
         item.brand,
         item.model,
         item.name,
-        CONDITION_LABELS.get(item.condition, item.condition),
+        condition,
         purpose_text,
     ]
     return " ".join(part for part in parts if part).strip()[:MAX_QUERY_CHARS]

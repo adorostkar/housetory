@@ -234,6 +234,20 @@ def test_search_orders_by_name_relevance_before_the_chosen_sort(owner_client):
     ]
 
 
+def test_condition_starts_unset_and_can_be_set_and_cleared(owner_client):
+    item = owner_client.post("/api/v1/items", json={"name": "Kettle"}).json()["item"]
+    assert item["condition"] == "unknown"
+    url = f"/api/v1/items/{item['id']}"
+
+    assert owner_client.patch(url, json={"condition": "fair"}).json()["item"]["condition"] == "fair"
+    # An edit that does not send the condition keeps the saved value.
+    renamed = owner_client.patch(url, json={"name": "Tea kettle"})
+    assert renamed.json()["item"]["condition"] == "fair"
+    cleared = owner_client.patch(url, json={"condition": "unknown"})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["item"]["condition"] == "unknown"
+
+
 def test_create_item_with_purchase_warranty_and_tags(owner_client):
     room, location, category, tag = setup_taxonomy(owner_client)
     response = owner_client.post(

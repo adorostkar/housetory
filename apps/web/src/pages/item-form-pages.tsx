@@ -9,7 +9,7 @@ import { ItemPageClose } from "@/pages/item-detail-parts";
 
 type Presentation = "page" | "panel";
 
-/** Title block of the item forms: one way back, the name and a short hint. One narrow column. */
+/** Title block of the item forms: one way back and a short heading. One narrow column. */
 function FormHeader({
   backTo,
   backLabel,
@@ -20,7 +20,7 @@ function FormHeader({
   backTo: string;
   backLabel: string;
   title: string;
-  description: string;
+  description?: string;
   presentation: Presentation;
 }) {
   return (
@@ -28,9 +28,11 @@ function FormHeader({
       <ItemPageClose to={backTo} label={backLabel} presentation={presentation} />
       {/* On touch a little more room: the tall letters of the title reach up into the link above. */}
       <h1 className="display-title-compact mt-1 [overflow-wrap:anywhere] coarse:mt-2">{title}</h1>
-      <p className="mt-2 text-pretty text-sm leading-relaxed text-muted-foreground">
-        {description}
-      </p>
+      {description && (
+        <p className="mt-2 text-pretty text-sm leading-relaxed text-muted-foreground">
+          {description}
+        </p>
+      )}
     </header>
   );
 }
@@ -71,11 +73,11 @@ export function ItemNewPage({ presentation = "page" }: { presentation?: Presenta
     <div className="mx-auto w-full max-w-xl animate-fade-up">
       <FormHeader
         presentation={presentation}
-        title={duplicateOf ? `Duplicate ${duplicateOf.name}` : "Add something to your home"}
+        title={duplicateOf ? `Duplicate ${duplicateOf.name}` : "Add item"}
         description={
           duplicateOf
-            ? "Identity, category, tags and place are copied. Quantity starts at 1; serial, photos, purchase, warranty and value start empty."
-            : "Start with the essentials. Photographs and documents can follow once the item is saved."
+            ? "Brand, model, description, condition, category, tags and place are copied. Quantity starts at 1; serial, photos, purchase, warranty and value start empty."
+            : undefined
         }
         backTo={
           duplicateOf
@@ -139,8 +141,7 @@ export function ItemEditPage({ presentation = "page" }: { presentation?: Present
     <div className="mx-auto w-full max-w-xl animate-fade-up">
       <FormHeader
         presentation={presentation}
-        title={item.name}
-        description="Update the essentials, then expand optional identity or financial details."
+        title="Edit item"
         backTo={itemDetailPath}
         backLabel="Back to item"
       />
