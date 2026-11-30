@@ -42,7 +42,7 @@ import { useSpeechDictation } from "@/lib/use-speech-dictation";
 import type { SearchQueryResponse } from "@/lib/types";
 import type { AiRecognition, DocumentRecord } from "@/lib/types";
 import { borrowedLocationPrefix, borrowedPlaceLabel } from "@/lib/borrowed";
-import { itemContainer, locationLabel } from "@/lib/utils";
+import { CONDITION_LABELS, itemContainer, locationLabel } from "@/lib/utils";
 import { DOCUMENT_FILE_ACCEPT, documentFileError, documentFileType, documentUploadFile } from "@/lib/document-files";
 
 const SUGGESTIONS = [
@@ -880,7 +880,7 @@ export function AssistantPage({
                                         onChange={(event) => message.action && setItemField(message.action.proposal.id, "condition", event.target.value)}
                                       >
                                         <option value="" disabled>Choose condition</option>
-                                        {CONDITIONS.map((condition) => <option key={condition} value={condition}>{condition}</option>)}
+                                        {CONDITIONS.map((condition) => <option key={condition} value={condition}>{CONDITION_LABELS[condition]}</option>)}
                                       </select>
                                     ) : (
                                       <input

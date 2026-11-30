@@ -139,7 +139,7 @@ function createViewer(email: string) {
   );
 }
 
-test("item title area states the full loan truth and labels the usual home", async ({
+test("item title area states the full loan truth beside one place row", async ({
   page,
   request,
 }) => {
@@ -157,12 +157,19 @@ test("item title area states the full loan truth and labels the usual home", asy
 
   await page.goto(`/items/${full.item.item.id}`);
   const status = page.getByRole("region", { name: "Place and availability" });
-  await expect(status.getByText("With Mohsen")).toBeVisible();
+  await expect(status.getByText("On loan to Mohsen")).toBeVisible();
   await expect(status.getByText(/no return date/)).toBeVisible();
-  await expect(status.getByText("Lives in")).toBeVisible();
-  await expect(status.getByText("Right now")).toBeVisible();
+  // One row for the place, with Move. No labels, and nothing left to lend.
+  const place = page.getByTestId("item-location-row");
+  await expect(place.getByRole("link", { name: /^Status room/ })).toBeVisible();
+  await expect(place.getByRole("link", { name: /Power tools/ })).toBeVisible();
+  await expect(place.getByRole("button", { name: "Move" })).toBeVisible();
+  await expect(place.getByRole("button", { name: "Lend" })).toHaveCount(0);
+  await expect(status.getByText("Lives in")).toHaveCount(0);
+  await expect(status.getByText("Right now")).toHaveCount(0);
   await expect(page.getByText(/PRIVATE BORROWER NOTE/)).toHaveCount(0);
-  await expect(page.getByText("No photograph yet")).toBeVisible();
+  // Without a photograph the tile beside the name adds the first one.
+  await expect(page.getByTestId("item-photos").getByText("Add photo")).toBeVisible();
   await expect(page.getByRole("button", { name: "Take a photo" })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Choose a photo" })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Take photo" })).toHaveCount(0);
@@ -170,9 +177,10 @@ test("item title area states the full loan truth and labels the usual home", asy
   await expect(page.getByRole("button", { name: "Return", exact: true })).toBeVisible();
 
   await page.goto(`/items/${partial.item.item.id}`);
-  await expect(page.getByText("1 of 3 with Mohsen")).toBeVisible();
+  await expect(page.getByText("1 of 3 on loan to Mohsen")).toBeVisible();
   await expect(page.getByText(/due .* · owned 3 · here 2 · on loan 1/)).toBeVisible();
-  await expect(page.getByText("2 here")).toBeVisible();
+  // Two units are still here, so Lend stays beside the place.
+  await expect(page.getByTestId("item-location-row").getByRole("button", { name: "Lend" })).toBeEnabled();
 
   await page.goto(`/items/${multiple.item.item.id}`);
   await expect(page.getByText("2 of 3 on loan")).toBeVisible();
@@ -191,14 +199,14 @@ test("authorized return flow uses the selected loan and restores the at-home sta
     { borrower_name: "Mohsen", quantity: 1, due_on: "2026-11-20" },
   ]);
   await page.goto(`/items/${fixture.item.item.id}`);
-  await expect(page.getByText("With Mohsen")).toBeVisible();
+  await expect(page.getByText("On loan to Mohsen")).toBeVisible();
   await page.getByRole("button", { name: "Return", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Return from Mohsen" })).toBeVisible();
   await expect(dialog.getByLabel("Quantity")).toHaveValue("1");
   await dialog.getByRole("button", { name: "Record return" }).click();
-  await expect(page.getByText("With Mohsen")).toHaveCount(0);
-  await expect(page.getByText("Here", { exact: true })).toBeVisible();
+  await expect(page.getByText("On loan to Mohsen")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Place and availability" })).not.toContainText("on loan");
   await expect(page.getByRole("button", { name: "Lend" })).toBeEnabled();
 });
 
@@ -218,16 +226,19 @@ test("returned loans and populated galleries render truthfully", async ({
   });
 
   await page.goto(`/items/${returned.item.item.id}`);
-  await expect(page.getByText("Here", { exact: true })).toBeVisible();
-  await expect(page.getByText("With Mohsen")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Lend" })).toBeEnabled();
+  await expect(page.getByRole("region", { name: "Place and availability" })).not.toContainText(/on loan/i);
 
   await page.goto(`/items/${gallery.item.item.id}`);
   await expect(page.getByText("No photograph yet")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "View photograph 1" })).toBeVisible();
+  // With a photograph, adding another one is under "Manage photos".
+  await expect(page.getByRole("button", { name: "Take a photo" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Manage photos" }).click();
   await expect(page.getByRole("button", { name: "Take a photo" })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Choose a photo" })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Take photo" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Choose photo" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Take photo", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Choose photo", exact: true })).toHaveCount(0);
 });
 
 test("viewers see loan state but no return or editing actions", async ({
@@ -253,8 +264,9 @@ test("viewers see loan state but no return or editing actions", async ({
   await viewerRequest.dispose();
   const page = await context.newPage();
   await page.goto(`/items/${fixture.item.item.id}`);
-  await expect(page.getByText("With Mohsen")).toBeVisible();
+  await expect(page.getByText("On loan to Mohsen")).toBeVisible();
   await expect(page.getByRole("button", { name: "Return", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Move", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Lend" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Edit" })).toHaveCount(0);
 

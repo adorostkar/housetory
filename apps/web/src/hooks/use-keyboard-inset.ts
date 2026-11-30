@@ -93,11 +93,18 @@ export function useKeyboardInset(): void {
     // a button would first take the focus from the field: the keyboard would start to
     // close, everything would move back, and the tap would miss its button. So the
     // field keeps the focus for that tap. The button still gets its click.
+    // An upright phone has the same trouble with a bar that stands on the keyboard (the
+    // Save bar of the item form): when the field loses the focus the bar moves, and the
+    // tap on Save is lost. Such a bar is marked with `data-save-bar`.
     const keepFocus = (event: MouseEvent) => {
-      if (root.dataset.keyboardSide === undefined || !isTextEntry(document.activeElement)) return;
+      if (root.dataset.keyboard === undefined || !isTextEntry(document.activeElement)) return;
       const target = event.target instanceof Element ? event.target : null;
       if (!target || isTextEntry(target)) return;
-      if (target.closest("button, a, [role='button'], [role='option']")) event.preventDefault();
+      const control = target.closest("button, a, [role='button'], [role='option']");
+      if (!control) return;
+      if (root.dataset.keyboardSide !== undefined || control.closest("[data-save-bar]")) {
+        event.preventDefault();
+      }
     };
     measure();
     onFocus();

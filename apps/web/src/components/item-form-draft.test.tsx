@@ -293,6 +293,7 @@ describe("ItemForm drafts", () => {
     const user = userEvent.setup();
     const first = renderApp("/rooms/room-1/new");
     await typeName(user, "Workbench");
+    await user.click(screen.getByRole("button", { name: /^Item details/ }));
     await user.selectOptions(screen.getByLabelText("Condition"), "fair");
     first.unmount();
 
@@ -306,6 +307,10 @@ describe("ItemForm drafts", () => {
     renderApp("/rooms/room-1/new");
     await user.click(screen.getByRole("button", { name: "Restore draft" }));
     expect(screen.getByLabelText("Item name")).toHaveValue("Workbench");
+    // The restored condition shows in the summary of the collapsed section.
+    const details = screen.getByRole("button", { name: /^Item details/ });
+    expect(details).toHaveTextContent("Fair condition");
+    await user.click(details);
     expect(screen.getByLabelText("Condition")).toHaveValue("fair");
     expect(screen.getByLabelText("Room")).toHaveValue("room-1");
   });
@@ -489,7 +494,7 @@ describe("ItemForm identity changes on the real routes", () => {
     await user.click(await screen.findByRole("button", { name: "Discard changes" }));
 
     await waitFor(() => expect(nameInput()).toHaveValue("Drill"));
-    expect(screen.getByRole("heading", { name: "Drill" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Edit item" })).toBeVisible();
     expect(draftKeys()).toEqual([]);
 
     expect(discardDialog()).toBeNull();

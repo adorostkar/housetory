@@ -176,12 +176,13 @@ test("category icon fallback, automatic reference selection, and actual-photo pr
   });
 
   await page.goto(`/items/${item.item.id}`);
-  // The item page has a strip of small photos. Without a photo it shows the category
-  // icon. The image source and its actions are under "Manage photos".
-  const photos = page.getByRole("region", { name: "Photographs" });
+  // The item page has one image tile beside the name. Without a photo it shows the
+  // category icon and adds the first photo. The image source and its actions are under
+  // "Manage photos".
+  const photos = page.getByTestId("item-photos");
   const source = page.getByRole("region", { name: "Item image source" });
   await expect(photos.getByRole("img", { name: "Category icon" })).toBeVisible();
-  await expect(photos.getByText("No photograph yet")).toBeVisible();
+  await expect(photos.getByText("Add photo")).toBeVisible();
   await photos.getByRole("button", { name: "Manage photos" }).click();
   await expect(source.getByText("Category icon", { exact: true })).toBeVisible();
   await page.screenshot({
@@ -254,7 +255,7 @@ test("category icon fallback, automatic reference selection, and actual-photo pr
   await page.unroute(new RegExp(`/api/v1/items/${item.item.id}$`));
   await page.unroute(new RegExp(`/api/v1/items/${item.item.id}/image$`));
   await page.reload();
-  // The real photograph takes the place of the reference image in the strip.
+  // The real photograph takes the place of the reference image beside the name.
   await expect(photos.getByRole("button", { name: "View photograph 1" })).toBeVisible();
   await expect(photos.getByRole("img", { name: /reference image/i })).toHaveCount(0);
   await photos.getByRole("button", { name: "Manage photos" }).click();
@@ -310,7 +311,7 @@ test("existing AI illustration remains readable without a generation workflow", 
   });
 
   await page.goto(`/items/${item.item.id}`);
-  const photos = page.getByRole("region", { name: "Photographs" });
+  const photos = page.getByTestId("item-photos");
   await expect(photos.getByText("AI illustration").first()).toBeVisible();
   // What the image is, and its actions, are under "Manage photos".
   await photos.getByRole("button", { name: "Manage photos" }).click();

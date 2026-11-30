@@ -240,6 +240,14 @@
   }
 
   /*
+   * A sticky Save bar (the item form) stands above the bottom bar and takes some
+   * 73 px more. A field that gets the focus must stop above it, not under it.
+   */
+  html:has([data-save-bar]) {
+    scroll-padding-bottom: calc(var(--shell-bar-height, 0px) + 6rem);
+  }
+
+  /*
    * The bottom bar and the sidebar are always on screen, but their controls sit
    * inside the padding above. With the padding, the browser moves the page when one
    * of them gets focus. While focus is there, nothing needs that room.

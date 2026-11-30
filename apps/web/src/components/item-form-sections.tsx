@@ -4,31 +4,8 @@ import * as React from "react";
 import type { ItemCondition } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export const CONDITIONS: ItemCondition[] = ["new", "excellent", "good", "fair", "poor", "unknown"];
-
-export function FormSection({
-  title,
-  description,
-  children,
-  className,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <section className={cn("surface p-5", className)}>
-      <div className="mb-6">
-        <h2 className="font-display text-[1.35rem] font-normal tracking-[-0.02em]">{title}</h2>
-        {description && (
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
-        )}
-      </div>
-      <div className="space-y-5">{children}</div>
-    </section>
-  );
-}
+/** "unknown" is how an item without a recorded condition is stored. It reads "Not set". */
+export const CONDITIONS: ItemCondition[] = ["unknown", "new", "excellent", "good", "fair", "poor"];
 
 export function OptionalFormSection({
   id,
