@@ -792,6 +792,8 @@ def test_every_published_tool_runs_its_handler_and_every_proposal_kind_is_offere
     samples = {
         "ItemArguments": {"item_id": item_id},
         "OnlineManualArguments": {"item_id": item_id},
+        # No link in the request: the handler is reached and opens nothing.
+        "ItemImageLinkArguments": {"item_id": item_id},
         "ManualArguments": {"document_id": document_id},
         "ManualReadArguments": {"document_id": document_id},
         "ManualPageArguments": {"document_id": document_id, "page": 1},

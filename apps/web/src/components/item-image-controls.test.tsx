@@ -126,6 +126,18 @@ describe("ItemImageControls", () => {
     expect(api.post).toHaveBeenCalledWith("/items/item-1/image/find", { force: true });
   });
 
+  it.each([
+    ["user_link", "Reference image · from your link", "Link given by a household member"],
+    ["user_file", "Reference image · added by you", "Picture given by a household member"],
+  ] as const)("labels a picture the user gave without a model match: %s", (basis, label, permission) => {
+    const given: ItemImage = { ...baseImage, permission_basis: basis, license_name: null };
+    state = { ...baseState, image: given, selected: given };
+    renderControls();
+    expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/exact model/)).not.toBeInTheDocument();
+    expect(screen.getByText(permission)).toBeInTheDocument();
+  });
+
   it("resets a selected reference or AI image to the category icon", async () => {
     vi.mocked(api.delete).mockResolvedValue({
       ...state,

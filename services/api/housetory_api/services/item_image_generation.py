@@ -17,6 +17,7 @@ from ..api.errors import ApiError
 from ..jobs import enqueue, is_cancelled, update_result
 from ..models import Household, Item, Job
 from .item_image_search import find_and_select_reference, resolve_image_search_provider
+from .item_images import USER_GIVEN, active_image
 
 NEW_ITEM_TASK = "item_images.new_item"
 BATCH_TASK = "item_images.batch"
@@ -87,6 +88,10 @@ def run_new_item_job(payload: dict[str, Any]) -> dict[str, Any]:
             or not household.item_image_auto_reference
         ):
             return {"status": "skipped"}
+        current = active_image(item)
+        if current is not None and current.permission_basis in USER_GIVEN:
+            # The user chose this picture. A search never replaces it by itself.
+            return {"status": "skipped", "reason": "The item has a picture the user gave."}
         provider = resolve_image_search_provider(db, household_id)
         if not provider.configured:
             return {"status": "skipped", "reason": "Reference-image search is not configured."}

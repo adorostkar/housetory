@@ -19,6 +19,7 @@ import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
 import { HierarchyReview } from "@/components/hierarchy-review";
+import { ImportProductPicture } from "@/components/import-product-picture";
 import { ErrorState } from "@/components/error-state";
 import {
   hasImportEntryErrors,
@@ -32,7 +33,7 @@ import { PageLayout, PageSkeleton } from "@/components/page-layout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { api, getApiErrorMessage } from "@/lib/api";
+import { api, ApiError, getApiErrorMessage } from "@/lib/api";
 import { useAssistantDocuments } from "@/lib/assistant-documents";
 import {
   IMPORT_SOURCE_LABELS,
@@ -41,6 +42,7 @@ import {
 } from "@/lib/labels";
 import {
   queryKeys,
+  useCanWrite,
   useCategories,
   useImportBatch,
   useInvalidateInventory,
@@ -212,6 +214,21 @@ function reviewDraftOf(entry: ImportEntry): Partial<ImportDecision> {
   };
 }
 
+const PICTURE_NOT_SHOWN =
+  "The product picture is not shown yet. Wait until you see it, or remove it to add the item without a picture.";
+
+/**
+ * The version of the product picture that a new item would get from this review, or
+ * null when it would get none. The server gives the picture only when the import is
+ * about one item, and only while that row still waits.
+ */
+function reviewPictureVersion(batch: ImportBatchDetail | undefined): string | null {
+  if (!batch || batch.status !== "review" || batch.entries.length !== 1) return null;
+  if (!["proposed", "failed"].includes(batch.entries[0]?.status ?? "")) return null;
+  if (typeof batch.metadata.product_url !== "string") return null;
+  return (batch.metadata.product_picture as { version?: string } | undefined)?.version ?? null;
+}
+
 export function ImportDetailPage({
   batchId: providedBatchId,
   embedded = false,
@@ -226,6 +243,7 @@ export function ImportDetailPage({
   const locationsQuery = useLocations();
   const categoriesQuery = useCategories();
   const invalidate = useInvalidateInventory();
+  const canWrite = useCanWrite();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { getImportReviewDraft, saveImportReviewDraft } = useAssistantDocuments();
@@ -237,6 +255,22 @@ export function ImportDetailPage({
   // Messages from the last attempt to accept a row. They sit beside their fields.
   const [errors, setErrors] = React.useState<Record<string, ImportEntryErrors>>({});
   const [pendingIds, setPendingIds] = React.useState<ReadonlySet<string>>(new Set());
+  // True while the product picture is being replaced or removed. Nothing is added
+  // meanwhile: the user has not seen the picture the item would get.
+  const [pictureBusy, setPictureBusy] = React.useState(false);
+  const pictureBusyRef = React.useRef(false);
+  const changePictureBusy = React.useCallback((busy: boolean) => {
+    pictureBusyRef.current = busy;
+    setPictureBusy(busy);
+  }, []);
+  // The version of the product picture that this browser really shows. A new item is
+  // not added with a picture that still loads or that could not be shown.
+  const [shownPicture, setShownPicture] = React.useState<string | null>(null);
+  const shownPictureRef = React.useRef<string | null>(null);
+  const changeShownPicture = React.useCallback((version: string | null) => {
+    shownPictureRef.current = version;
+    setShownPicture(version);
+  }, []);
   // The finding that is pointed at, from its row or from its pin on the photo.
   const [activeFinding, setActiveFinding] = React.useState<string | null>(null);
   // Corrections of waiting rows are kept on the server by themselves. These hold what
@@ -648,8 +682,24 @@ export function ImportDetailPage({
       if (ids.some((id) => adoptingRows.current.has(id))) {
         throw new Error("A row was changed on another device. Look at it and try again.");
       }
+      if (pictureBusyRef.current) {
+        throw new Error("The product picture is still being changed. Try again in a moment.");
+      }
+      const shown = batchQuery.data?.metadata;
+      const entries = ids.map((id) => payloadFor(id, forced));
+      const picture = reviewPictureVersion(batchQuery.data);
+      if (picture !== null && shownPictureRef.current !== picture
+        && entries.some((entry) => entry.action === "import")) {
+        throw new Error(PICTURE_NOT_SHOWN);
+      }
       return api.post<ImportApplyResult>(`/imports/${batchId}/apply`, {
-        entries: ids.map((id) => payloadFor(id, forced)),
+        entries,
+        // For an import from a link: the picture this page shows. The server adds the
+        // item only if that is still the picture, so one changed in another tab is
+        // never saved unseen.
+        ...(typeof shown?.product_url === "string"
+          ? { product_picture_version: (shown.product_picture as { version?: string } | undefined)?.version ?? null }
+          : {}),
       });
     },
     onMutate: ({ ids }) => {
@@ -711,7 +761,13 @@ export function ImportDetailPage({
       if (result.failed) toast.warning(parts.join(" · "));
       else toast.success(parts.join(" · ") || "Nothing new to add. These rows were already saved.");
     },
-    onError: (error) => toast.error(getApiErrorMessage(error)),
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error));
+      // The picture was changed elsewhere: show the one the import has now.
+      if (error instanceof ApiError && error.code === "product_picture_changed") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.importBatch(batchId) });
+      }
+    },
   });
 
   const restore = useMutation({
@@ -731,7 +787,13 @@ export function ImportDetailPage({
   // Checks the rows before anything is sent. A row with a problem is not sent; its
   // message is shown beside the field, and the row stays selected.
   const accept = (ids: string[]) => {
-    if (apply.isPending) return;
+    if (apply.isPending || pictureBusyRef.current) return;
+    const picture = reviewPictureVersion(batchQuery.data);
+    if (picture !== null && shownPictureRef.current !== picture
+      && ids.some((id) => decisions[id]?.action !== "merge")) {
+      toast.error(PICTURE_NOT_SHOWN);
+      return;
+    }
     const hierarchy = batch?.metadata.hierarchy === true;
     const found: Record<string, ImportEntryErrors> = {};
     const valid: string[] = [];
@@ -842,6 +904,15 @@ export function ImportDetailPage({
   // The findings of a photo are numbered in the order the server gives them. The
   // number stays the same when another row is skipped.
   const photoReview = !hierarchyMode && typeof batch.metadata.recognition_id === "string";
+  // The picture of a product link goes on the item only when the link is about one
+  // item, so it is shown, and can be changed, while that one row still waits.
+  const reviewPicture = reviewPictureVersion(batch);
+  const pictureNotShown = reviewPicture !== null && shownPicture !== reviewPicture;
+  const linkPicture =
+    batch.status === "review" &&
+    batch.entries.length === 1 &&
+    ["proposed", "failed"].includes(batch.entries[0]?.status ?? "") &&
+    typeof batch.metadata.product_url === "string";
   const findingNumbers = new Map(batch.entries.map((entry, index) => [entry.id, index + 1]));
   const shownEntries = batch.entries.filter(
     (entry) => entry.status !== "skipped" && entry.status !== "rejected",
@@ -895,7 +966,7 @@ export function ImportDetailPage({
         <Button
           size={size}
           className={size === "lg" ? "min-h-11 shadow-lift" : "min-h-11 lg:min-h-9"}
-          disabled={apply.isPending || acceptEnhancement.isPending || addIds.length === 0}
+          disabled={apply.isPending || pictureBusy || pictureNotShown || acceptEnhancement.isPending || addIds.length === 0}
           onClick={() => accept(addIds)}
         >
           {apply.isPending ? <Spinner /> : <Check />}
@@ -909,7 +980,7 @@ export function ImportDetailPage({
           size={size}
           variant={addIds.length > 0 ? "outline" : "default"}
           className={size === "lg" ? "min-h-11 shadow-lift" : "min-h-11 lg:min-h-9"}
-          disabled={apply.isPending || acceptEnhancement.isPending}
+          disabled={apply.isPending || pictureBusy || acceptEnhancement.isPending}
           onClick={() => accept(updateIds)}
         >
           {apply.isPending ? <Spinner /> : <Check />}
@@ -1117,6 +1188,17 @@ export function ImportDetailPage({
             entry before approval.
           </span>
         </div>
+      )}
+
+      {linkPicture && (
+        <ImportProductPicture
+          batch={batch}
+          canWrite={canWrite}
+          locked={apply.isPending}
+          onBusyChange={changePictureBusy}
+          onShownChange={changeShownPicture}
+          onChange={(next) => queryClient.setQueryData(queryKeys.importBatch(batchId), next)}
+        />
       )}
 
       {summary && (
@@ -1339,9 +1421,10 @@ export function ImportDetailPage({
                   rooms={scopedRooms}
                   locations={locations}
                   categories={categories}
-                  disabled={apply.isPending || restore.isPending}
+                  disabled={apply.isPending || restore.isPending || pictureBusy}
                   errors={errors[entry.id]}
                   pending={busyIds.has(entry.id)}
+                  addBlocked={pictureNotShown}
                   onProposedChange={(proposed) => {
                     clearErrors(entry.id);
                     setEdits((current) => ({ ...current, [entry.id]: proposed }));

@@ -29,6 +29,7 @@ from ...schemas.imports import (
     ProposedItem,
 )
 from ...schemas.items import ItemCreate, ItemUpdate, PurchaseIn, WarrantyIn
+from .. import product_picture
 from .. import properties as property_service
 from ..containers import create_containers
 from ..draft_revisions import REVISION_KEY, DraftConflict, decide
@@ -800,6 +801,8 @@ def apply_import(
             entry.status = ImportEntryStatus.IMPORTED.value
             entry.imported_item_id = item.id
             entry.duplicate_resolution = "new"
+            # The picture the review showed goes on the item with it.
+            product_picture.attach(db, batch, item)
             created += 1
             savepoint.commit()
         except Exception as exc:  # noqa: BLE001 - one bad entry must not lose the batch

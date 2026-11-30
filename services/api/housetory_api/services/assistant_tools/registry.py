@@ -184,6 +184,26 @@ class CaptureArguments(Arguments):
 
 class ItemCaptureArguments(Arguments):
     description: str | None = Field(default=None, min_length=2, max_length=4000)
+    product_url: str | None = Field(
+        default=None,
+        max_length=2000,
+        description=(
+            "A product link from an earlier message of the user, copied exactly. One "
+            "link in the current request is opened without it."
+        ),
+    )
+
+
+class ItemImageLinkArguments(Arguments):
+    item_id: uuid.UUID
+    url: str | None = Field(
+        default=None,
+        max_length=2000,
+        description=(
+            "The user's link, copied exactly. Omit it when the request has one link, or "
+            "the user means the link the item was added from."
+        ),
+    )
 
 
 class ReviewStatusArguments(Arguments):
@@ -567,17 +587,100 @@ def _prepare_item_capture(call: Call) -> ToolOutput:
     if run.property_id:
         place = get_property(db, auth.household.id, run.property_id)
         context.update(property_id=str(place.id), property_name=place.name)
+    # A link is opened only when the user wrote it. The model's own text never names one.
+    product_url = policy.user_link(db, run, args.product_url)
     batch = create_assistant_text_capture(
         db,
         auth.household.id,
         run.query,
         context=context,
         batch_id=call.receipt_id,
+        product_url=product_url,
     )
     return ToolOutput(
-        summary="Item capture queued. Review extracted proposals before saving.",
+        summary="Item capture queued. Review extracted proposals before saving."
+        + (
+            " The page of the user's link is read for the product's details. The review "
+            "shows its picture, and the user can keep, remove or replace it."
+            if product_url
+            else ""
+        ),
         capture=CaptureLink(kind="items", id=batch.id),
     )
+
+
+def _attach_image_from_link(call: Call) -> ToolOutput:
+    from ...api.routes.assistant_actions import tool_proposal_preview
+    from ...schemas.assistant_actions import ItemImageProposalRequest
+    from .. import storage
+    from ..item_image_search import link as link_images
+
+    db, auth, run, args = call.db, call.auth, call.run, call.args
+
+    def waits(proposal) -> ToolOutput:
+        return ToolOutput(
+            summary=(
+                "Picture ready for the user to check. Nothing is saved yet: the user sees "
+                "the picture and the item on a card, and applies or cancels it there. "
+                "Say this in one short sentence."
+            ),
+            facts={"applied": False, "source": proposal.changes.get("source_name")},
+            proposal=proposal,
+        )
+
+    # The same call again shows the card it already made, with no second download.
+    prior = db.get(AssistantActionProposal, call.receipt_id)
+    if (
+        prior is not None
+        and prior.actor_user_id == auth.user.id
+        and prior.household_id == auth.household.id
+        and prior.kind == link_images.PROPOSAL_KIND
+    ):
+        return waits(tool_proposal_preview(db, prior))
+    item = call.item(args.item_id)
+    own = policy.request_links(run)
+    # A link is opened only when the user wrote it, or when the item was added from it.
+    url = policy.user_link(db, run, args.url)
+    image_urls: tuple[str, ...] = ()
+    if url is None and not own:
+        added_from = link_images.item_link(db, auth.household.id, item.id)
+        earlier = policy.conversation_links(db, run)
+        if added_from is not None:
+            url, image_urls = added_from.page_url, added_from.image_urls
+        elif len(earlier) == 1:
+            url = earlier[0]
+    if url is None:
+        raise ApiError(
+            422,
+            "link_required",
+            "The request has several links: give the one to use as url."
+            if own
+            else "There is no link to take the picture from: the user wrote none, and "
+            "this item was not added from a link. Ask the user for the link, or tell "
+            "them to attach or paste the picture itself in the conversation.",
+        )
+    image = link_images.stage_reference_from_link(
+        db,
+        auth.household.id,
+        item,
+        url,
+        actor_user_id=auth.user.id,
+        image_urls=image_urls,
+    )
+    try:
+        # The new picture takes the place of one this user has not answered yet.
+        link_images.discard_waiting(db, auth.household.id, auth.user.id, item.id)
+        proposal = call.propose(
+            ItemImageProposalRequest(
+                kind=link_images.PROPOSAL_KIND, item_id=item.id, image_id=image.id
+            )
+        )
+    except Exception:
+        # No card was made, so the picture that was kept for it must not stay behind.
+        storage.delete_key(image.storage_key)
+        storage.delete_key(image.thumbnail_key)
+        raise
+    return waits(proposal)
 
 
 def _start_review(call: Call) -> ToolOutput:
@@ -1134,15 +1237,34 @@ TOOLS = _register(
         "description to the existing AI-first import/capture job. Optionally supply a "
         "self-contained reference resolution using actual requests and verified records. "
         "Never invent attributes/purchases. The original text remains source evidence. "
+        "A product link in the request is opened: its details and its picture are "
+        "shown in the review. "
         "No inventory save. Not for item edits.",
         ItemCaptureArguments,
         _prepare_item_capture,
         permission="writer",
-        side_effects="store source text and queue capture",
+        side_effects="store source text and queue capture; fetch a link in the request",
         confirmation="existing editable import review and explicit approval",
         # A capture always extracts this request, not a tool-authored subset.
         once_per_request=True,
         progress="Preparing the new items",
+    ),
+    Tool(
+        "attach_item_image_from_link",
+        "Get the product picture of a link (a product page or a picture) for an item "
+        "(item_id), when the user asks for the picture, photo or image from a link. "
+        "Only a link the user wrote, or the link the item was added from, is opened. "
+        "Nothing is saved: the user sees the picture and the item, and applies or "
+        "cancels. Applied, it is a labelled reference image, not the user's own photo; "
+        "a real photo stays first. When a page cannot be read, pass the reason on and "
+        "try no other link.",
+        ItemImageLinkArguments,
+        _attach_image_from_link,
+        permission="writer",
+        side_effects="fetch one public page or picture; keep the picture for review",
+        confirmation="the user sees the picture and the item, then Apply or Cancel",
+        progress="Getting the picture from the link",
+        sends="a request to the page of the link",
     ),
     Tool(
         "start_inventory_review",

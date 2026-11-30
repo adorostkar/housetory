@@ -64,6 +64,9 @@ export interface AssistantActionProposal {
   undo?: { available: boolean; undone: boolean } | null;
 }
 
+/** What an attached image is for. "item-picture" puts it on the item the page shows. */
+export type AssistantAttachmentIntent = "photo" | "document" | "item-picture";
+
 export interface AssistantActionState {
   proposal: AssistantActionProposal;
   originalRequest: string;
@@ -116,7 +119,7 @@ interface Conversation {
   messages: AssistantMessage[];
   draft: string;
   attachment: File | null;
-  attachmentIntent: "photo" | "document" | null;
+  attachmentIntent: AssistantAttachmentIntent | null;
   attachmentDocumentType: string;
   captureHouseholdId: string;
   capturePending: boolean;
@@ -142,7 +145,7 @@ interface AssistantConversationContextValue {
   conversations: Record<string, Conversation>;
   setDraft: (scope: string, value: Updater<string>) => void;
   setAttachment: (scope: string, file: File | null) => void;
-  setAttachmentIntent: (scope: string, value: "photo" | "document" | null) => void;
+  setAttachmentIntent: (scope: string, value: AssistantAttachmentIntent | null) => void;
   setAttachmentDocumentType: (scope: string, value: string) => void;
   setCaptureHouseholdId: (scope: string, value: string) => void;
   setCapturePending: (scope: string, value: boolean) => void;
@@ -318,7 +321,7 @@ function ConversationStore({ children }: { children: React.ReactNode }) {
 
   const setAttachmentIntent = React.useCallback((
     scope: string,
-    value: "photo" | "document" | null,
+    value: AssistantAttachmentIntent | null,
   ) => {
     update(scope, (current) => ({ ...current, attachmentIntent: value }));
   }, [update]);
@@ -1016,7 +1019,7 @@ export function useAssistantConversation(scope: string) {
     question: conversation.draft,
     setQuestion: (value: Updater<string>) => store.setDraft(scope, value),
     setAttachment: (file: File | null) => store.setAttachment(scope, file),
-    setAttachmentIntent: (value: "photo" | "document" | null) => store.setAttachmentIntent(scope, value),
+    setAttachmentIntent: (value: AssistantAttachmentIntent | null) => store.setAttachmentIntent(scope, value),
     setAttachmentDocumentType: (value: string) => store.setAttachmentDocumentType(scope, value),
     setCaptureHouseholdId: (value: string) => store.setCaptureHouseholdId(scope, value),
     setCapturePending: (value: boolean) => store.setCapturePending(scope, value),

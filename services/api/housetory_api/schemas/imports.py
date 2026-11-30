@@ -327,6 +327,10 @@ class ImportEntryDraftRequest(BaseModel):
 
 class ImportApplyRequest(BaseModel):
     entries: list[ImportApplyEntry] = Field(min_length=1, max_length=1000)
+    # The version of the product picture the user saw in the review, or null when the
+    # review showed none. When it is sent, an item is added only if that is still the
+    # picture of the import.
+    product_picture_version: str | None = Field(default=None, max_length=64)
 
 
 class ImportApplyFailure(BaseModel):

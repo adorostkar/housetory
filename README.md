@@ -132,6 +132,12 @@ Tailscale is optional.
   compact category-icon fallback. New AI illustration generation was retired;
   existing AI media remains viewable, replaceable and removable. Built-in line-art shapes and their chooser
   have been removed; legacy built-in rows are retained but retired from display.
+  An item added from a product link shows the picture of that page in its
+  review, where it can be removed or replaced, and gets it as a labelled
+  reference image. The assistant can get the picture of a link the user gives
+  and shows it with the item before anything is saved. An image attached or
+  pasted in the assistant on an item's page can be put on that item after a
+  confirmation.
   Optional Brave Image Search automatically selects a compatible public-web
   reference without a candidate-approval dialog, using conservative query-only
   brand/type/size/technology inference when the structured brand is blank,
@@ -243,7 +249,7 @@ Tailscale is optional.
 - One smart **Add items** input (dialog on desktop, bottom sheet on mobile):
   text, a photo with an optional note, a voice note or a single product link
   all converge on the same import review/apply workflow, with a link to the
-  manual form.
+  manual form. A link in an add request to the assistant is read the same way.
   Recognition adaptation is idempotent, product pages use bounded SSRF-safe
   retrieval, and no transcript writes inventory before review. See
   [`docs/ASSISTED_ADD_ITEMS.md`](docs/ASSISTED_ADD_ITEMS.md).

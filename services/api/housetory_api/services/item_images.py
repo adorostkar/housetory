@@ -73,6 +73,11 @@ def item_type_key(item: Item) -> str | None:
     return matches[0] if len(set(matches)) == 1 else None
 
 
+# Reference images the user chose: from a link, or as a picture file. A lookup never
+# replaces one by itself.
+USER_GIVEN = frozenset({"user_link", "user_file"})
+
+
 def active_image(item: Item) -> ItemImage | None:
     """Return the selected display image, ignoring legacy built-in rows."""
     active = [

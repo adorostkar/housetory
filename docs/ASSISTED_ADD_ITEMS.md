@@ -202,14 +202,32 @@ existing JSONB fields.
 An explicit single HTTP(S) product URL is validated without credentials and
 fetched only in the worker. Retrieval reuses the manual retrieval implementation's
 DNS pinning, public-IP checks, redirect validation, byte limits and wall-clock
-timeouts. The small HTML parser reads only title, Open Graph title/site and meta
-description. It does not execute JavaScript, follow recommended products or trust
-AI-generated links.
+timeouts. The small HTML parser reads title, Open Graph title/site, meta
+description, brand, model and price, and the links to the product picture. It
+does not execute JavaScript, follow recommended products or trust AI-generated
+links.
+
+The worker also downloads the product picture, and the review shows it in the
+part **Product picture**. The user can keep it, remove it, or replace it with a
+file or a pasted image. The item gets the picture the review showed, as a
+labelled reference image. A page without a usable picture does not stop the
+import: the review says why, and the user can give a picture. This part is shown
+only when the link is about one item. See [`ITEM_IMAGES.md`](ITEM_IMAGES.md),
+section "A picture the user gives".
 
 Current page prices are never treated as historical purchase facts. The user's
 explicit purchase date remains marked explicit and is restored if interpretation
 omits it. Failed pages retain their URL/date for retry. URLs embedded in broader
-notes remain ordinary text and do not trigger unexpected outbound requests.
+notes in the Add items box remain ordinary text and do not trigger unexpected
+outbound requests.
+
+In the assistant, a request to add an item may hold one link, for example "add
+this to the kitchen" with a link. The page of that link is read. The source for
+the extraction is the user's own words first, then the page details, marked as
+page data. So a place the user named still counts. Only a link the user wrote
+is opened. With several links in one message none is opened, unless the
+assistant names one of them. If the page cannot be read, the user's words are
+still used and the review shows a warning.
 
 ## Limits
 

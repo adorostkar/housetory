@@ -2,8 +2,9 @@
 
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,6 +24,7 @@ from ...schemas.item_images import (
 from ...services import item_image_search as image_search
 from ...services import item_images as image_service
 from ...services import storage
+from ...services.item_image_search import link as link_images
 from ...services.items import get_item
 from ..deps import AuthContext, require_auth
 from ..errors import ApiError
@@ -88,6 +90,32 @@ def find_item_image(
         item,
         actor_user_id=auth.user.id,
         force=payload.force,
+    )
+    db.commit()
+    db.refresh(item)
+    return _state(db, item)
+
+
+@router.post("/items/{item_id}/image/upload", response_model=ItemImageState)
+def upload_item_image(
+    item_id: uuid.UUID,
+    file: Annotated[UploadFile, File()],
+    auth: AuthContext = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ItemImageState:
+    """Save a picture file the user gave as the item's reference image.
+
+    For a product picture that is not a photo of the user's own item, for example one
+    copied from a shop. A photo of the real item is uploaded as an item photo.
+    """
+    item = _item(db, auth.household.id, item_id)
+    link_images.save_reference(
+        db,
+        auth.household.id,
+        item,
+        storage.read_item_image_upload(file),
+        basis=link_images.USER_FILE,
+        actor_user_id=auth.user.id,
     )
     db.commit()
     db.refresh(item)

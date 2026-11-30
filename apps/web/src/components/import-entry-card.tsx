@@ -122,6 +122,7 @@ export function ImportEntryCard({
   disabled,
   errors,
   pending = false,
+  addBlocked = false,
   onAdd,
   onSkip,
   onReject,
@@ -150,6 +151,8 @@ export function ImportEntryCard({
   errors?: ImportEntryErrors;
   /** This row is being saved right now. */
   pending?: boolean;
+  /** A new item cannot be added now. Editing, updating, Skip and Reject still work. */
+  addBlocked?: boolean;
   /** Add this one row (or apply its update) without touching the others. */
   onAdd?: () => void;
   /** Skip removes the row from the list. Its edits are kept and it can be restored. */
@@ -803,6 +806,7 @@ export function ImportEntryCard({
         label: decision.action === "merge" ? "Apply changes" : "Add item",
         onClick: onAdd,
         pending,
+        disabled: addBlocked && decision.action !== "merge",
       } : undefined}
       onSkip={onSkip}
       expand={final ? undefined : { open, onOpenChange: setOpen, label: "Edit" }}

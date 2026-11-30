@@ -21,7 +21,10 @@ class ItemImageOut(BaseModel):
     license_name: str | None = None
     license_url: str | None = None
     permission_basis: (
-        Literal["public_web", "configured_source_policy", "provider_license"] | None
+        Literal[
+            "public_web", "configured_source_policy", "provider_license", "user_link", "user_file"
+        ]
+        | None
     ) = None
     retrieved_at: datetime | None = None
     exact_model_confirmed: bool = False

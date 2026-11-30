@@ -49,7 +49,10 @@ def create_assistant_text_capture(
     context: dict,
     batch_id: uuid.UUID | None = None,
     title: str = "Assistant item description",
+    product_url: str | None = None,
 ) -> ImportBatch:
+    """Queue the user's request for extraction. ``product_url`` is a link in that request:
+    its page is read too, and the review shows its picture."""
     if batch_id is not None:
         existing = db.scalar(
             select(ImportBatch).where(
@@ -68,7 +71,11 @@ def create_assistant_text_capture(
         original_filename="pasted-notes.txt",
         content_type="text/plain",
         warnings=[],
-        metadata_json={"context": context, "assistant_capture": True},
+        metadata_json={
+            "context": context,
+            "assistant_capture": True,
+            **({"product_url": product_url, "product_request_text": text} if product_url else {}),
+        },
     )
     db.add(batch)
     db.flush()
@@ -251,10 +258,16 @@ def process_import_batch(
             db.commit()
             parsed = parse_documents(bundle)
             db.refresh(batch, with_for_update=True)
-            if (batch.metadata_json or {}).get("product_url") and not parsed.drafts:
+            # A page that was read is one item even when the parser finds no entry in it.
+            # A page that could not be read in a conversation leaves the user's words only.
+            if (
+                (batch.metadata_json or {}).get("product_url")
+                and not parsed.drafts
+                and not (batch.metadata_json or {}).get("product_link_error")
+            ):
                 parsed.drafts = [
                     ProposalDraft(
-                        name=batch.title,
+                        name=(batch.metadata_json or {}).get("product_title") or batch.title,
                         source_path=batch.original_filename,
                         source_excerpt=(
                             f"Product page: {(batch.metadata_json or {}).get('product_url')}"
@@ -353,6 +366,17 @@ def process_import_batch(
                 warnings.append({"type": "ai_fallback", "message": ai_metadata["ai_error"]})
             for message in ai_metadata.get("ai_warnings") or []:
                 warnings.append({"type": "ai_warning", "message": str(message)[:500]})
+            link_error = (batch.metadata_json or {}).get("product_link_error")
+            if link_error:
+                warnings.append(
+                    {
+                        "type": "product_link",
+                        "message": (
+                            f"The page of the link was not read, so only your own words "
+                            f"were used. {link_error}"
+                        )[:500],
+                    }
+                )
             batch.warnings = warnings
             batch.metadata_json = {
                 **(batch.metadata_json or {}),

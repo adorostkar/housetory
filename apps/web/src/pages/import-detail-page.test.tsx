@@ -2,13 +2,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { api, ApiError } from "@/lib/api";
 import type { ImportReviewDraft } from "@/lib/assistant-documents";
 import type { ImportBatchDetail, ImportEntry } from "@/lib/types";
 import { writerId } from "@/lib/review-draft-store";
 import { BarEditorBoundary } from "@/components/shell/bar-editor";
+import { ImportProductPicture } from "@/components/import-product-picture";
 import { ImportDetailPage } from "@/pages/import-detail-page";
 
 vi.mock("sonner", () => ({
@@ -25,7 +26,10 @@ vi.mock("@/lib/assistant-documents", () => ({
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, api: { ...actual.api, get: vi.fn(), post: vi.fn(), put: vi.fn() } };
+  return {
+    ...actual,
+    api: { ...actual.api, get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), postForm: vi.fn() },
+  };
 });
 
 function entry(id: string, name: string, patch: Partial<ImportEntry> = {}): ImportEntry {
@@ -59,7 +63,7 @@ let server: ImportBatchDetail;
 let signedIn = false;
 // Who stores a draft from this browser: the device, and the person when one is signed in.
 const thisWriter = () => writerId(signedIn ? "user-1" : null);
-const session = { authenticated: true, user: { id: "user-1" }, household: { id: "house-1" } };
+const session = { authenticated: true, user: { id: "user-1" }, household: { id: "house-1" }, role: "owner" };
 const localCopies = () => Object.keys(localStorage).filter((key) => key.startsWith("housetory:review-draft:"));
 
 function renderPage({ bar = false, client = new QueryClient({
@@ -76,6 +80,8 @@ function renderPage({ bar = false, client = new QueryClient({
 }
 
 const row = (name: string) => screen.getByRole("article", { name });
+// The test browser loads no images. This says that the picture of the part was shown.
+const showPicture = (block: HTMLElement) => fireEvent.load(within(block).getByRole("img"));
 
 beforeEach(() => {
   drafts.clear();
@@ -97,6 +103,8 @@ beforeEach(() => {
     (path === "/imports/batch-1" ? server : path === "/auth/session" && signedIn ? session : { items: [] }) as never);
   // Like the server: the draft of a waiting row is kept in its proposal. The row stays
   // as it is. A row that no longer waits answers 409.
+  vi.mocked(api.delete).mockReset();
+  vi.mocked(api.postForm).mockReset();
   vi.mocked(api.put).mockReset();
   vi.mocked(api.put).mockImplementation(async (path: string, body?: unknown) => {
     const id = path.split("/").at(-2)!;
@@ -183,6 +191,309 @@ describe("ImportDetailPage review", () => {
     // The duplicate comparison is shown only on the row that has one.
     expect(within(row("Drill")).getByText("You may already have this")).toBeVisible();
     expect(within(row("Ladder")).queryByText("You may already have this")).not.toBeInTheDocument();
+  });
+
+  it("shows the product picture of a link in the review, and lets it be removed or replaced before the item is added", async () => {
+    signedIn = true;
+    const link = { product_url: "https://shop.example/p/1" };
+    const shown = { origin: "link", source_name: "shop.example", version: "v1" };
+    server = batchOf([entry("e1", "Ladder")], { metadata: { ...link, product_picture: shown } });
+    vi.mocked(api.delete).mockImplementation(async () => {
+      server = { ...server, metadata: link };
+      return server as never;
+    });
+    vi.mocked(api.postForm).mockImplementation(async () => {
+      server = { ...server, metadata: { ...link, product_picture: { origin: "upload", version: "v2" } } };
+      return server as never;
+    });
+    renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    const picture = () => within(block).queryByRole("img", { name: /product picture that will be added/ });
+    // The picture the item would get is in the review, with where it is from.
+    expect(picture()).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v1");
+    expect(block).toHaveTextContent("From shop.example.");
+
+    // Removed: the review says the item is added without a picture.
+    await userEvent.click(await within(block).findByRole("button", { name: "Remove picture" }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/imports/batch-1/picture"));
+    await waitFor(() => expect(picture()).not.toBeInTheDocument());
+    expect(block).toHaveTextContent("The item is added without a picture.");
+
+    // A pasted image takes its place. Text on the clipboard is left alone.
+    fireEvent.paste(block, { clipboardData: { files: [] } });
+    expect(api.postForm).not.toHaveBeenCalled();
+    const pasted = new File(["png"], "copied.png", { type: "image/png" });
+    fireEvent.paste(block, { clipboardData: { files: [pasted] } });
+    await waitFor(() => expect(api.postForm).toHaveBeenCalledWith("/imports/batch-1/picture", expect.any(FormData)));
+    expect((vi.mocked(api.postForm).mock.calls[0]?.[1] as FormData).get("file")).toBe(pasted);
+    await waitFor(() => expect(picture()).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    expect(block).toHaveTextContent("The picture you gave.");
+  });
+
+  it("adds nothing while the picture is being changed, and changes no picture while the item is added", async () => {
+    signedIn = true;
+    const link = { product_url: "https://shop.example/p/1" };
+    server = batchOf([entry("e1", "Ladder")], {
+      metadata: { ...link, product_picture: { origin: "link", source_name: "shop.example", version: "v1" } },
+    });
+    // The upload and the approval are held open, as on a slow connection.
+    let finishUpload = () => undefined as void;
+    vi.mocked(api.postForm).mockImplementation(() => new Promise((resolve) => {
+      finishUpload = () => {
+        server = { ...server, metadata: { ...link, product_picture: { origin: "upload", version: "v2" } } };
+        resolve(server as never);
+      };
+    }));
+    let finishApply = () => undefined as void;
+    vi.mocked(api.post).mockReset().mockImplementation(() => new Promise((resolve) => {
+      finishApply = () => {
+        server = { ...server, entries: [{ ...server.entries[0]!, status: "imported", imported_item_id: "item-e1" }] };
+        resolve({ batch: server, created: 1, merged: 0, skipped: 0, rejected: 0, failed: 0, failures: [] } as never);
+      };
+    }));
+    renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Ladder" }));
+    const bulk = () => screen.getAllByRole("button", { name: "Add 1 selected item" });
+    const rowAdd = () => within(row("Ladder")).getByRole("button", { name: "Add item" });
+    await within(block).findByRole("button", { name: "Replace picture" });
+    showPicture(block);
+    for (const button of [...bulk(), rowAdd()]) expect(button).toBeEnabled();
+
+    // A replacement is on its way: the user has not seen it, so nothing can be added.
+    fireEvent.paste(block, { clipboardData: { files: [new File(["png"], "copied.png", { type: "image/png" })] } });
+    await waitFor(() => expect(api.postForm).toHaveBeenCalledTimes(1));
+    for (const button of [...bulk(), rowAdd()]) expect(button).toBeDisabled();
+    await userEvent.click(rowAdd());
+    expect(api.post).not.toHaveBeenCalled();
+
+    // The new picture is shown. Now the item can be added, with the picture it shows.
+    await act(async () => finishUpload());
+    await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    // It is uploaded, but this browser has not shown it yet.
+    for (const button of [...bulk(), rowAdd()]) expect(button).toBeDisabled();
+    expect(within(block).getByRole("status")).toHaveTextContent("The picture is loading.");
+    showPicture(block);
+    for (const button of [...bulk(), rowAdd()]) expect(button).toBeEnabled();
+    await userEvent.click(bulk()[0]!);
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.post).mock.calls[0]).toEqual(["/imports/batch-1/apply", {
+      entries: [expect.objectContaining({ id: "e1", action: "import" })],
+      product_picture_version: "v2",
+    }]);
+
+    // While the item is being added, the picture it gets cannot be changed.
+    for (const name of ["Replace picture", "Remove picture"]) {
+      expect(within(block).getByRole("button", { name })).toBeDisabled();
+    }
+    fireEvent.paste(block, { clipboardData: { files: [new File(["png"], "late.png", { type: "image/png" })] } });
+    expect(api.postForm).toHaveBeenCalledTimes(1);
+    expect(api.delete).not.toHaveBeenCalled();
+    await act(async () => finishApply());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Product picture" })).not.toBeInTheDocument());
+  });
+
+  it("adds nothing from the press of Paste picture on, and lets go when the paste ends without a picture", async () => {
+    signedIn = true;
+    const link = { product_url: "https://shop.example/p/1" };
+    server = batchOf([entry("e1", "Ladder")], {
+      metadata: { ...link, product_picture: { origin: "link", source_name: "shop.example", version: "v1" } },
+    });
+    // The browser holds the clipboard read open, as it does while it asks for permission.
+    let clipboard: { resolve: (items: unknown[]) => void; reject: (error: Error) => void };
+    const read = vi.fn(() => new Promise<unknown[]>((resolve, reject) => { clipboard = { resolve, reject }; }));
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
+    onTestFinished(() => {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    });
+    vi.mocked(api.postForm).mockImplementation(async () => {
+      server = { ...server, metadata: { ...link, product_picture: { origin: "upload", version: "v2" } } };
+      return server as never;
+    });
+    renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Ladder" }));
+    const adds = () => [
+      ...screen.getAllByRole("button", { name: "Add 1 selected item" }),
+      within(row("Ladder")).getByRole("button", { name: "Add item" }),
+    ];
+    const paste = () => fireEvent.click(within(block).getByRole("button", { name: "Paste picture" }));
+    await within(block).findByRole("button", { name: "Paste picture" });
+    showPicture(block);
+
+    // From the press on, the picture may change: nothing can be added, also not by a
+    // press that reaches the page before the button is drawn as disabled.
+    paste();
+    for (const button of adds()) fireEvent.click(button);
+    await waitFor(() => { for (const button of adds()) expect(button).toBeDisabled(); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(api.post).not.toHaveBeenCalled();
+    // A second press while the first one waits starts no second read.
+    paste();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // The clipboard has no picture: the user is told, and the item can be added again.
+    await act(async () => clipboard.resolve([{ types: ["text/plain"], getType: async () => new Blob(["x"]) }]));
+    expect(await within(block).findByRole("alert")).toHaveTextContent("There is no picture to paste.");
+    for (const button of adds()) expect(button).toBeEnabled();
+    expect(api.postForm).not.toHaveBeenCalled();
+
+    // The browser refuses the clipboard: the same.
+    paste();
+    await waitFor(() => { for (const button of adds()) expect(button).toBeDisabled(); });
+    await act(async () => clipboard.reject(new Error("NotAllowedError")));
+    expect(await within(block).findByRole("alert")).toHaveTextContent("The picture could not be pasted.");
+    for (const button of adds()) expect(button).toBeEnabled();
+
+    // A picture: it is uploaded and shown, and only then can the item be added.
+    paste();
+    await waitFor(() => { for (const button of adds()) expect(button).toBeDisabled(); });
+    await act(async () => clipboard.resolve([
+      { types: ["image/png"], getType: async () => new Blob(["png"], { type: "image/png" }) },
+    ]));
+    await waitFor(() => expect(api.postForm).toHaveBeenCalledWith("/imports/batch-1/picture", expect.any(FormData)));
+    await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    showPicture(block);
+    for (const button of adds()) expect(button).toBeEnabled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("does not send a pasted picture that arrives after the item is being added", async () => {
+    // The reverse order cannot be reached through the page any more, so the part is
+    // tried alone: its paste waits, the item starts to be added, then the paste ends.
+    let clipboard: { resolve: (items: unknown[]) => void };
+    const read = vi.fn(() => new Promise<unknown[]>((resolve) => { clipboard = { resolve }; }));
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
+    onTestFinished(() => {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    });
+    const batch = batchOf([entry("e1", "Ladder")], { metadata: { product_url: "https://shop.example/p/1" } });
+    const busy = vi.fn();
+    const part = (locked: boolean) => (
+      <ImportProductPicture batch={batch} canWrite locked={locked} onChange={() => undefined} onBusyChange={busy} />
+    );
+    const { rerender } = render(part(false));
+    fireEvent.click(screen.getByRole("button", { name: "Paste picture" }));
+    expect(busy).toHaveBeenLastCalledWith(true);
+    // A page that did not wait starts to add the item. The part is locked from then on.
+    rerender(part(true));
+    await act(async () => clipboard.resolve([
+      { types: ["image/png"], getType: async () => new Blob(["png"], { type: "image/png" }) },
+    ]));
+    await waitFor(() => expect(busy).toHaveBeenLastCalledWith(false));
+    expect(api.postForm).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("The item is being added");
+  });
+
+  it("adds no item with a picture that this browser did not show, and still adds it without the picture", async () => {
+    signedIn = true;
+    const link = { product_url: "https://shop.example/p/1" };
+    server = batchOf([entry("e1", "Ladder")], {
+      metadata: { ...link, product_picture: { origin: "link", source_name: "shop.example", version: "v1" } },
+    });
+    vi.mocked(api.postForm).mockImplementation(async () => {
+      server = { ...server, metadata: { ...link, product_picture: { origin: "upload", version: "v2" } } };
+      return server as never;
+    });
+    vi.mocked(api.delete).mockImplementation(async () => {
+      server = { ...server, metadata: link };
+      return server as never;
+    });
+    renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Ladder" }));
+    const adds = () => [
+      ...screen.getAllByRole("button", { name: "Add 1 selected item" }),
+      within(row("Ladder")).getByRole("button", { name: "Add item" }),
+    ];
+    await within(block).findByRole("button", { name: "Remove picture" });
+
+    // The picture still loads: the user has not seen it.
+    for (const button of adds()) expect(button).toBeDisabled();
+    expect(within(block).getByRole("status")).toHaveTextContent("The picture is loading.");
+
+    // The browser could not load it. The item is not added with a picture nobody saw.
+    fireEvent.error(within(block).getByRole("img"));
+    expect(within(block).getByRole("alert")).toHaveTextContent("The picture could not be shown here");
+    expect(within(block).queryByRole("img")).not.toBeInTheDocument();
+    for (const button of adds()) {
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(api.post).not.toHaveBeenCalled();
+    // The rest of the row still works: it can be corrected, skipped or rejected.
+    expect(within(row("Ladder")).getByRole("textbox", { name: "Name of Ladder" })).toBeEnabled();
+    expect(within(row("Ladder")).getByRole("button", { name: /Skip/ })).toBeEnabled();
+
+    // A replacement: uploaded, but not shown yet. Still nothing can be added.
+    for (const name of ["Replace picture", "Remove picture"]) {
+      expect(within(block).getByRole("button", { name })).toBeEnabled();
+    }
+    fireEvent.paste(block, { clipboardData: { files: [new File(["png"], "copied.png", { type: "image/png" })] } });
+    await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    expect(within(block).queryByRole("alert")).not.toBeInTheDocument();
+    for (const button of adds()) expect(button).toBeDisabled();
+    // This one could not be shown either.
+    fireEvent.error(within(block).getByRole("img"));
+    expect(within(block).getByRole("alert")).toHaveTextContent("The picture could not be shown here");
+    for (const button of adds()) expect(button).toBeDisabled();
+
+    // Without the picture the item can be added, and the server is told there is none.
+    await userEvent.click(within(block).getByRole("button", { name: "Remove picture" }));
+    await waitFor(() => expect(block).toHaveTextContent("The item is added without a picture."));
+    for (const button of adds()) expect(button).toBeEnabled();
+    await userEvent.click(within(row("Ladder")).getByRole("button", { name: "Add item" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.post).mock.calls[0]![1]).toEqual({
+      entries: [expect.objectContaining({ id: "e1", action: "import" })],
+      product_picture_version: null,
+    });
+  });
+
+  it("shows the picture again when it was changed elsewhere, and adds nothing", async () => {
+    signedIn = true;
+    const metadata = (version: string) => ({
+      product_url: "https://shop.example/p/1", product_picture: { origin: "upload", version },
+    });
+    server = batchOf([entry("e1", "Ladder")], { metadata: metadata("v1") });
+    vi.mocked(api.post).mockReset().mockImplementation(async () => {
+      // Another tab put a different picture in its place.
+      server = { ...server, metadata: metadata("v2") };
+      throw new ApiError(409, "product_picture_changed", "The product picture of this import was changed after you looked at it.");
+    });
+    renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    showPicture(block);
+    await userEvent.click(within(row("Ladder")).getByRole("button", { name: "Add item" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/imports/batch-1/apply", expect.objectContaining({ product_picture_version: "v1" })));
+    // The row still waits, and the page now shows the picture the import has. That one
+    // must be looked at before the item can be added.
+    await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    expect(within(row("Ladder")).getByRole("button", { name: "Add item" })).toBeDisabled();
+    showPicture(block);
+    expect(within(row("Ladder")).getByRole("button", { name: "Add item" })).toBeEnabled();
+    const { toast } = await import("sonner");
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("was changed after you looked at it"));
+  });
+
+  it("offers a picture for a link without one, and shows no picture part for several rows", async () => {
+    signedIn = true;
+    const metadata = { product_url: "https://shop.example/p/1", product_picture_note: "The page shows no product picture." };
+    server = batchOf([entry("e1", "Ladder")], { metadata });
+    const { unmount } = renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    expect(block).toHaveTextContent("No picture from the link: The page shows no product picture.");
+    expect(await within(block).findByRole("button", { name: "Choose picture" })).toBeEnabled();
+    unmount();
+    // With several rows nothing says which one the page shows, so none gets its picture.
+    server = batchOf([entry("e1", "Ladder"), entry("e2", "Rope")], { metadata });
+    renderPage();
+    await screen.findByRole("article", { name: "Rope" });
+    expect(screen.queryByRole("region", { name: "Product picture" })).not.toBeInTheDocument();
   });
 
   it("names the bulk action exactly and keeps new items and updates apart", async () => {

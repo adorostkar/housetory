@@ -35,6 +35,7 @@ from ...schemas.assistant_actions import (
     ItemEditChanges,
     ItemEditProposalRequest,
     ItemEditReviewRequest,
+    ItemImageProposalRequest,
     ItemMoveProposalRequest,
     ItemMoveReviewRequest,
     LendingProposalRequest,
@@ -54,6 +55,7 @@ from ...services import manuals as manual_service
 from ...services.ai_tools.inventory_query import property_item_conditions
 from ...services.assistant_tools import policy
 from ...services.containers import household_hierarchy_lock
+from ...services.item_image_search import link as link_images
 from ..deps import AccountContext, AuthContext, require_account
 from ..errors import ApiError
 
@@ -194,7 +196,7 @@ def create_proposal(
 
 
 def _create_proposal(
-    payload: ProposalRequest,
+    payload: ProposalRequest | ItemImageProposalRequest,
     account: AccountContext,
     db: Session,
     refreshed_from: AssistantActionProposal | None = None,
@@ -486,6 +488,35 @@ def _create_proposal(
             item_id=item.id,
             changes=changes,
             snapshots=snapshots,
+        )
+        db.add(proposal)
+        db.flush()
+        result = AssistantActionProposalOut(
+            id=proposal.id,
+            scope_label=_scope_label(db, auth, proposal.scope_property_id),
+            kind=proposal.kind,
+            state=proposal.state,
+            targets=[AssistantActionTarget(id=item.id, name=item.name)],
+            changes=changes,
+            before=before,
+        )
+        return finish(result)
+    if isinstance(payload, ItemImageProposalRequest):
+        item = items.get_item(db, auth.household.id, payload.item_id)
+        _check_items_scope(db, auth, payload.scope_property_id, [item.id])
+        if item.is_archived:
+            raise ApiError(409, "item_archived", "Archived items cannot be edited.")
+        changes, before = link_images.prepare_proposal(
+            db, auth.household.id, item, {"image_id": str(payload.image_id)}
+        )
+        proposal = AssistantActionProposal(
+            household_id=auth.household.id,
+            actor_user_id=auth.user.id,
+            kind=payload.kind,
+            scope_property_id=payload.scope_property_id,
+            item_id=item.id,
+            changes=changes,
+            snapshots={},
         )
         db.add(proposal)
         db.flush()
@@ -887,6 +918,18 @@ def apply_proposal(
             proposal.changes,
             proposal.snapshots,
         )
+        result = AssistantActionApplyOut(
+            proposal_id=proposal.id, request_id=payload.request_id, message=message
+        )
+        proposal.state = "applied"
+        proposal.request_id = payload.request_id
+        proposal.result = result.model_dump(mode="json")
+        db.commit()
+        return result
+    if proposal.kind == link_images.PROPOSAL_KIND:
+        item = items.get_item(db, auth.household.id, proposal.item_id)
+        _check_items_scope(db, auth, proposal.scope_property_id, [item.id])
+        message = link_images.apply_proposal(db, auth.household.id, item, proposal.changes)
         result = AssistantActionApplyOut(
             proposal_id=proposal.id, request_id=payload.request_id, message=message
         )
@@ -1335,6 +1378,14 @@ def refresh_proposal(
         payload = ManualIdentityProposalRequest.model_validate(
             {"kind": proposal.kind, **proposal.changes}
         )
+    elif proposal.kind == link_images.PROPOSAL_KIND:
+        payload = ItemImageProposalRequest.model_validate(
+            {
+                "kind": proposal.kind,
+                "item_id": proposal.changes["item_id"],
+                "image_id": proposal.changes["image_id"],
+            }
+        )
     elif proposal.kind == "save_manual":
         payload = ManualSaveProposalRequest.model_validate(
             {
@@ -1373,6 +1424,9 @@ def cancel_proposal(
         raise ApiError(
             409, "proposal_already_applied", "Cancellation cannot undo an applied action."
         )
+    if proposal.kind == link_images.PROPOSAL_KIND and proposal.state == "ready":
+        # The picture was only kept for this review.
+        link_images.discard_staged(db, proposal.household_id, proposal.changes)
     proposal.state = "cancelled"
     result = AssistantActionStateOut(id=proposal.id, state=proposal.state)
     db.commit()
