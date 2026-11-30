@@ -279,9 +279,24 @@ async function pageMetrics(page: import("@playwright/test").Page) {
 type ShellMetrics = Awaited<ReturnType<typeof pageMetrics>>;
 
 /**
+ * Opens the rooms over the page with the bar button, checks them, and closes them again.
+ * The rooms are the same on every page, so one page per screen size is enough.
+ */
+async function openRailProblems(page: import("@playwright/test").Page): Promise<unknown[]> {
+  const rail = page.getByTestId("room-rail");
+  await page.getByTestId("bottom-bar").getByRole("button", { name: "Show rooms" }).click();
+  await expect(rail).toBeVisible();
+  await expect.poll(async () => (await rail.boundingBox())?.x).toBe(0);
+  const problems = railProblems(await pageMetrics(page));
+  await page.keyboard.press("Escape");
+  await expect(rail).toHaveCount(0);
+  return problems;
+}
+
+/**
  * Checks the phone shell on one page: one bottom bar (rooms button, search field,
- * Add) and the room rail, with touch targets of at least 44 px that do not overlap
- * and stay on the screen. Returns what is wrong, or nothing.
+ * Add), with touch targets of at least 44 px that do not overlap and stay on the
+ * screen. The rooms are closed until they are asked for. Returns what is wrong, or nothing.
  */
 function shellProblems(metrics: ShellMetrics, expectBar: boolean): unknown[] {
   const problems: unknown[] = [];
@@ -304,9 +319,19 @@ function shellProblems(metrics: ShellMetrics, expectBar: boolean): unknown[] {
       if (next && current.right > next.left + 0.5) problems.push({ barOverlap: [current, next] });
     }
   }
+  if (metrics.rail.length > 0) problems.push({ railShouldBeClosed: metrics.rail.map((entry) => entry.name) });
+  return problems;
+}
+
+/** Checks the open room rail: its fixed tiles are on the screen and every tile is touch sized. */
+function railProblems(metrics: ShellMetrics): unknown[] {
+  const problems: unknown[] = [];
   const railNames = metrics.rail.map((entry) => entry.name);
+  // On one of the More pages the choices are up, and the More button reads Close.
   for (const needed of ["All", "On loan", "More"]) {
-    const tile = metrics.rail.find((entry) => entry.name === needed || entry.name.startsWith(needed));
+    const tile = metrics.rail.find(
+      (entry) => entry.name === needed || entry.name.startsWith(needed) || (needed === "More" && entry.name === "Close"),
+    );
     if (!tile) problems.push({ railMissing: needed, railNames });
     // These three do not scroll with the rooms, so they must be on the screen.
     else if (tile.top < 0 || tile.bottom > metrics.viewportHeight + 0.5) problems.push({ railOffScreen: tile });
@@ -844,11 +869,14 @@ test.describe("mobile responsive", () => {
             small,
           });
         }
-        // Below 1024 px the shell is the room rail and the one bottom bar. On a phone
-        // the open assistant takes the place of the bar.
+        // Below 1024 px the shell is the one bottom bar, and the room rail that it
+        // opens. On a phone the open assistant takes the place of the bar.
         if (size.width < 1024) {
           for (const problem of shellProblems(metrics, !assistant)) {
             failures.push({ size, path, problem });
+          }
+          if (path === paths[0]) {
+            for (const problem of await openRailProblems(page)) failures.push({ size, path, rail: problem });
           }
         }
       }
@@ -930,6 +958,9 @@ test.describe("mobile responsive", () => {
           failures.push({ size, path, overflow, scrollWidth: metrics.scrollWidth, small });
         }
         for (const problem of shellProblems(metrics, true)) failures.push({ size, path, problem });
+        if (path === "/settings") {
+          for (const problem of await openRailProblems(page)) failures.push({ size, path, rail: problem });
+        }
         if (path !== "/settings") {
           // Every screen has a way back that is big enough to tap.
           const back = page.getByRole("main").getByRole("link", { name: /^(Back to )?Settings$/ }).first();
@@ -960,6 +991,8 @@ test.describe("mobile responsive", () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto("/");
     const rail = page.getByTestId("room-rail");
+    const openRooms = () => page.getByTestId("bottom-bar").getByRole("button", { name: "Show rooms" }).click();
+    await openRooms();
     const more = rail.getByRole("button", { name: "More", exact: true });
     await expect(more).toHaveAttribute("aria-expanded", "false");
     await more.click();
@@ -987,16 +1020,20 @@ test.describe("mobile responsive", () => {
     await expect(page).toHaveURL(/\/rooms$/);
     await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Containers" }).click();
     await expect(page).toHaveURL(/\/containers$/);
-    // The choices stay up on one of their pages, with the current one marked.
+    // The rooms closed after the choice. Opened again on one of the More pages, the
+    // choices are up, with the current one marked.
+    await expect(rail).toHaveCount(0);
+    await openRooms();
     await expect(menu.getByRole("link", { name: "Places" })).toHaveAttribute("aria-current", "page");
     await rail.getByRole("button", { name: "Close", exact: true }).click();
     await expect(menu).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
-    // In landscape the rail is short, so the choices scroll inside it.
+    // In landscape the rail is short, so the choices scroll inside it. Settings is
+    // one of the More pages, so they are up as soon as the rooms open.
     await page.setViewportSize({ width: 844, height: 390 });
     await page.goto("/settings/ai");
-    await rail.getByRole("button", { name: "More", exact: true }).click();
+    await openRooms();
     const landscapeMenu = rail.getByTestId("rail-more");
     await expect(landscapeMenu).toBeVisible();
     await page.waitForTimeout(350);
@@ -1033,7 +1070,6 @@ test.describe("mobile responsive", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/items/${itemId}/edit`);
     const bar = page.getByTestId("bottom-bar");
-    const rail = page.getByTestId("room-rail");
     const input = page.getByLabel("Item name");
     await input.focus();
     await expect(bar).toBeVisible();
@@ -1042,10 +1078,8 @@ test.describe("mobile responsive", () => {
     await page.setViewportSize({ width: 390, height: 500 });
     await page.waitForTimeout(200);
     // The keyboard is open for a field on the page, so the bar steps aside and the
-    // form has the room. The rail then reaches the keyboard.
+    // form has the room.
     await expect(bar).toBeHidden();
-    const railBox = (await rail.boundingBox())!;
-    expect(railBox.y + railBox.height).toBeLessThanOrEqual(500.5);
     await expect(input).toBeFocused();
     await expect(input).toHaveValue("Keyboard stable value");
     await page.keyboard.type(" typed");
@@ -1079,7 +1113,7 @@ test.describe("mobile responsive", () => {
     // The bar's own field: while it has focus it gets the whole bar, and with
     // text in it attach and voice step aside too. Nothing typed is lost.
     const search = bar.getByRole("combobox", { name: "Search or ask about your inventory" });
-    await expect(bar.getByRole("button", { name: "Hide rooms" })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "Show rooms" })).toBeVisible();
     await search.tap();
     await expect(search).toBeFocused();
     await expect(bar.getByRole("button", { name: /^(Hide|Show) rooms$/ })).toHaveCount(0);
@@ -1105,14 +1139,13 @@ test.describe("mobile responsive", () => {
     await expect(input).toHaveValue("Keyboard stable value typed");
 
     await page.locator("main h1").click();
-    await expect(bar.getByRole("button", { name: "Hide rooms" })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "Show rooms" })).toBeVisible();
     await expect(bar.getByRole("button", { name: "Add items" })).toBeVisible();
     await page.setViewportSize({ width: 844, height: 390 });
     await page.waitForTimeout(200);
     await input.focus();
-    // Turning the phone is not a keyboard: the bar and the rail are still there.
+    // Turning the phone is not a keyboard: the bar is still there.
     await expect(bar).toBeVisible();
-    await expect(rail).toBeVisible();
   });
 
   test("schedule and add-item dialogs fit and scroll without covering controls", async ({
@@ -1422,7 +1455,7 @@ test.describe("desktop regression", () => {
 // Safari sized the title button wrongly when it had a largest width in per cent: "All
 // items" broke into two lines although the row had room. Chrome did not, so this runs
 // in Safari's engine. It is skipped where that engine is not installed.
-test("with the rooms hidden the page title stays on one line in Safari's engine", async ({ baseURL }, testInfo) => {
+test("the phone page title stays on one line in Safari's engine", async ({ baseURL }, testInfo) => {
   let safari: Browser;
   try {
     // The run is set up for the Chrome channel; WebKit has no such channel.
@@ -1440,10 +1473,6 @@ test("with the rooms hidden the page title stays on one line in Safari's engine"
     });
     const page = await context.newPage();
     await page.goto("/items");
-    const hide = page.getByRole("button", { name: "Hide rooms" });
-    await expect(hide.or(page.getByRole("button", { name: "Show rooms" }))).toBeVisible();
-    if (await hide.isVisible()) await hide.click();
-
     const title = page.getByRole("button", { name: "All items. Show rooms" });
     await expect(title).toBeVisible();
     const one = await title.boundingBox();

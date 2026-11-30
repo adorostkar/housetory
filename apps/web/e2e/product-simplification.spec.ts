@@ -28,7 +28,8 @@ for (const mobile of [false, true]) {
     await page.goto("/");
     const destinations = ["Places", "Documents", "Purchases", "Insurance", "Stocktake", "Review", "Settings"];
     if (mobile) {
-      // More rolls its choices up over the rooms in the rail.
+      // The bar button opens the rooms. More rolls its choices up over them.
+      await page.getByTestId("bottom-bar").getByRole("button", { name: "Show rooms" }).click();
       const rail = page.getByTestId("room-rail");
       await rail.getByRole("button", { name: "More", exact: true }).click();
       const menu = rail.getByTestId("rail-more");

@@ -117,6 +117,10 @@ export default {
           from: { transform: "translateY(0)" },
           to: { transform: "translateY(100%)" },
         },
+        "rail-in": {
+          from: { transform: "translateX(-100%)" },
+          to: { transform: "translateX(0)" },
+        },
         shimmer: {
           "100%": { transform: "translateX(100%)" },
         },
@@ -128,6 +132,7 @@ export default {
         "sheet-up": "sheet-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both",
         "roll-up": "roll-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both",
         "roll-down": "roll-down 180ms ease-in both",
+        "rail-in": "rail-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both",
       },
       transitionTimingFunction: {
         smooth: "cubic-bezier(0.22, 1, 0.36, 1)",

@@ -13,7 +13,7 @@ import { QuickSearch } from "@/components/quick-search";
 import { BarEditorBoundary } from "@/components/shell/bar-editor";
 import { BottomBar } from "@/components/shell/bottom-bar";
 import { RoomRail, SidebarNav, useRailModel } from "@/components/shell/room-rail";
-import { ShellProvider, useRememberedRail } from "@/components/shell/shell-context";
+import { ShellProvider } from "@/components/shell/shell-context";
 import { toast } from "sonner";
 import { useKeepFocusedFieldVisible } from "@/hooks/use-keep-focused-field-visible";
 import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
@@ -114,7 +114,13 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
   const wide = useMediaQuery("(min-width: 1200px)");
   const itemPanel = wide && ITEM_PATH.test(location.pathname);
   const mainLocation = itemPanel ? pageBehindItem(location) : location;
-  const [railOpen, setRailOpen] = useRememberedRail();
+  const [railAsked, setRailAsked] = useState(false);
+  // The button that opened the rooms. Focus goes back to it when they close.
+  const railOpener = useRef<HTMLElement | null>(null);
+  const setRailOpen = useCallback((open: boolean, opener?: HTMLElement) => {
+    if (open) railOpener.current = opener ?? null;
+    setRailAsked(open);
+  }, []);
   const [assistantTall, setAssistantTall] = useState(false);
   // A text field of the page itself has focus (not the bar's field, not the bar editor).
   const [pageFieldFocused, setPageFieldFocused] = useState(false);
@@ -348,10 +354,20 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
   };
 
   const compact = !desktop;
-  const showRail = compact && railOpen;
+  // On a phone the rooms lie over the page. The bar button or the page title opens them,
+  // and they go away again after one choice, so the page always has its full width.
+  const railOpen = compact && railAsked;
+  useEffect(() => {
+    // Back, or any other way to another page, closes them too.
+    setRailOpen(false);
+  }, [location.pathname, setRailOpen]);
+  useEffect(() => {
+    if (!compact) setRailOpen(false);
+  }, [compact, setRailOpen]);
   // The assistant has its own message field, so the bar steps aside for it on the phone.
   // A value being changed through the bar takes the bar's place until it is saved.
   const showBar = !barEditing && !(compact && (assistantOpen || typingOnPage));
+  const railBottom = `calc(${showBar || barEditing ? "var(--shell-bar-height, 0px)" : "0px"} + var(--keyboard-inset, 0px))`;
 
   return (
     <ShellProvider value={{ compact, railOpen, setRailOpen }}>
@@ -372,16 +388,28 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
         </div>
       </aside>
 
-      {showRail && (
-        <RoomRail
-          model={rail}
-          className="fixed left-0 top-0 z-30 [[data-keyboard-tiny]_&]:hidden"
-          style={{ bottom: `calc(${showBar || barEditing ? "var(--shell-bar-height, 0px)" : "0px"} + var(--keyboard-inset, 0px))` }}
-        />
-      )}
+      <DialogPrimitive.Root open={railOpen} onOpenChange={(open) => setRailOpen(open)}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--shadow-color)/0.38)] data-[state=open]:animate-fade-in" />
+          <DialogPrimitive.Content
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              // The dialog has no trigger of its own, so it would leave focus on the page
+              // body. A button of a page that was left is gone; then nothing is focused.
+              event.preventDefault();
+              if (railOpener.current?.isConnected) railOpener.current.focus({ preventScroll: true });
+            }}
+            className="fixed left-0 top-0 z-50 bg-background shadow-xl outline-none data-[state=open]:animate-rail-in"
+            style={{ bottom: railBottom }}
+          >
+            <DialogPrimitive.Title className="sr-only">Rooms</DialogPrimitive.Title>
+            <RoomRail model={rail} className="h-full" onNavigate={() => setRailOpen(false)} />
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
 
       <div
-        className={cn("flex min-h-dvh min-w-0 flex-col", showRail && "pl-[4.125rem]")}
+        className="flex min-h-dvh min-w-0 flex-col"
         style={itemPanel ? { paddingRight: PANEL_WIDTH } : undefined}
       >
         <BarEditorBoundary
@@ -427,7 +455,7 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
             hidden={!showBar}
             compact={compact}
             railOpen={railOpen}
-            onToggleRail={() => setRailOpen(!railOpen)}
+            onToggleRail={(trigger) => setRailOpen(!railOpen, trigger)}
             canAdd={canWrite}
             onAdd={(trigger) => openAddItems(undefined, trigger)}
             keyboardOpen={softwareKeyboardOpen}

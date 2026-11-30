@@ -26,16 +26,16 @@ const room = (id: string, name: string, parent_id: string | null = null) => ({
   updated_at: "",
 });
 
-function Rail() {
-  return <RoomRail model={useRailModel()} />;
+function Rail({ onNavigate }: { onNavigate?: () => void }) {
+  return <RoomRail model={useRailModel()} onNavigate={onNavigate} />;
 }
 
-function renderRail(path: string) {
+function renderRail(path: string, onNavigate?: () => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <Rail />
+        <Rail onNavigate={onNavigate} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -83,5 +83,35 @@ describe("RoomRail", () => {
 
     await userEvent.click(within(rail).getByRole("button", { name: "Close" }));
     expect(within(rail).getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("starts with the More choices up on one of their pages, with the open one marked", async () => {
+    renderRail("/documents");
+    const rail = screen.getByRole("navigation", { name: "Rooms" });
+
+    const choices = within(rail).getByTestId("rail-more");
+    expect(within(choices).getByRole("link", { name: "Docs" })).toHaveAttribute("aria-current", "page");
+    // Close brings the rooms back.
+    await userEvent.click(within(rail).getByRole("button", { name: "Close" }));
+    expect(within(rail).getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("reports a tap on a destination, also the open one, but not on More", async () => {
+    const onNavigate = vi.fn();
+    renderRail("/items", onNavigate);
+    const rail = screen.getByRole("navigation", { name: "Rooms" });
+
+    await userEvent.click(await within(rail).findByRole("link", { name: "Attic" }));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    // The room is open now. A second tap on it still counts.
+    await userEvent.click(within(rail).getByRole("link", { name: "Attic" }));
+    expect(onNavigate).toHaveBeenCalledTimes(2);
+
+    await userEvent.click(within(rail).getByRole("button", { name: "More" }));
+    expect(onNavigate).toHaveBeenCalledTimes(2);
+    await userEvent.click(within(within(rail).getByTestId("rail-more")).getByRole("link", { name: "Docs" }));
+    expect(onNavigate).toHaveBeenCalledTimes(3);
+    await userEvent.click(within(rail).getByRole("button", { name: "Close" }));
+    expect(onNavigate).toHaveBeenCalledTimes(3);
   });
 });
