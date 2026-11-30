@@ -31,8 +31,8 @@ export function PageHeader({
   size?: "compact" | "large";
 }) {
   const shell = useShell();
-  // With the rooms hidden on the phone, the title is the way back to them.
-  const opensRooms = Boolean(shell?.compact && !shell.railOpen && !backTo);
+  // On the phone the title opens the rooms over the page for one choice.
+  const opensRooms = Boolean(shell?.compact && !backTo);
   const titleClass = size === "large" ? "display-title" : "display-title-compact";
   return (
     <header className={cn(size === "large" ? "mb-9" : "mb-4 sm:mb-6", className)}>
@@ -62,7 +62,9 @@ export function PageHeader({
                 // its line by itself, and a long title still wraps inside it.
                 className="-mx-1 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
                 aria-label={`${title}. Show rooms`}
-                onClick={() => shell?.setRailOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={shell?.railOpen ?? false}
+                onClick={(event) => shell?.setRailOpen(true, event.currentTarget)}
               >
                 <span className="min-w-0">{title}</span>
                 <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />

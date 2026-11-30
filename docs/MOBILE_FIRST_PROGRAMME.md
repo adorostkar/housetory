@@ -101,7 +101,8 @@ It is not in Figma. **This is the approved design.** These choices are settled:
 - **Rail button:** at the left end of the bottom bar, in the same spot when the
   rail is open or hidden. The rail is hidden completely. It is open the first
   time and then stays as the user left it. When it is hidden, the title shows
-  the room, and tapping the title opens the rail.
+  the room, and tapping the title opens the rail. (Issue 4 changed this later:
+  see "Rail" under "What was built".)
 - **Bottom bar:** show/hide rooms, the search field, Add. The field keeps the
   robot, attach and microphone buttons that the app has today. Typing filters
   the list. Enter sends the text to the assistant.
@@ -198,6 +199,14 @@ What was built:
   of their pages is open.
 - **Rail.** It can be hidden. The choice is remembered on the device. The button
   keeps its place in the bar. With the rail hidden, the page title opens it.
+  *Changed later (issue 4):* on a phone the rail is closed until it is asked
+  for, and it is no longer kept open or remembered. The button in the bar and
+  the page title both open it over the page, for one choice. The page always
+  has its full width. The rail closes after a tap on a room or another
+  destination (also the one that is open), after a tap outside it, and on
+  Escape or Back. "More" and the home menu do not close it. Opened on one of
+  the More pages, the rail shows the More choices with the open one marked.
+  Desktop is not changed.
 - **Homes.** With more than one property, a home tile at the top of the rail
   chooses which rooms are shown. The list pages follow the same choice.
 - **"This item" chip.** On an item, room, place or document page the field shows

@@ -701,9 +701,16 @@ async function fixture(
   return errors;
 }
 
-/** The item list's link in the list of rooms: "All items" in the sidebar, "All" in the phone rail. */
-const allItems = (page: Page) =>
-  page.getByRole("navigation", { name: "Rooms" }).getByRole("link", { name: /^All( items)?$/ });
+/**
+ * Opens the item list from the list of rooms: "All items" in the sidebar, "All" in the
+ * phone rail. On a phone the rooms are opened first, with the button in the bar.
+ */
+async function openAllItems(page: Page) {
+  if ((page.viewportSize()?.width ?? 0) < 1024) {
+    await page.getByTestId("bottom-bar").getByRole("button", { name: "Show rooms" }).click();
+  }
+  await page.getByRole("navigation", { name: "Rooms" }).getByRole("link", { name: /^All( items)?$/ }).click();
+}
 
 /**
  * Opens a capture that waits for review. The waiting captures are listed on the Review
@@ -760,7 +767,7 @@ test("phone bar and rail controls are touch sized, do not overlap, and all work"
   const bar = page.getByTestId("bottom-bar");
   const rail = page.getByTestId("room-rail");
   const controls = [
-    bar.getByRole("button", { name: "Hide rooms" }),
+    bar.getByRole("button", { name: "Show rooms" }),
     bar.locator('button[title="Open assistant"]'),
     bar.getByRole("button", { name: "Attach a file" }),
     bar.getByRole("button", { name: "Record voice search" }),
@@ -788,13 +795,18 @@ test("phone bar and rail controls are touch sized, do not overlap, and all work"
   expect(barBox).not.toBeNull();
   expect(Math.abs(barBox!.y + barBox!.height - 844)).toBeLessThan(1);
 
+  // The rooms button opens the rail over the page. Each choice closes it again.
+  await controls[0]!.click();
   await rail.getByRole("link", { name: /^On loan/ }).click();
   await expect(page).toHaveURL("/loans");
+  await expect(rail).toHaveCount(0);
+  await controls[0]!.click();
   await rail.getByRole("link", { name: "All", exact: true }).click();
   await expect(page).toHaveURL("/items");
   await controls[4]!.click();
   await expect(page.getByRole("dialog", { name: "Add items" })).toBeVisible();
   await page.keyboard.press("Escape");
+  await controls[0]!.click();
   await rail.getByRole("button", { name: "More", exact: true }).click();
   await rail.getByTestId("rail-more").getByRole("link", { name: "Places" }).click();
   await expect(page).toHaveURL("/rooms");
@@ -999,10 +1011,13 @@ test("mobile search entry stays reachable while scrolling and the assistant shee
   await expect(launcher).toBeVisible();
   // Search has no page of its own: it is not among the More choices of the rail.
   const rail = page.getByTestId("room-rail");
+  await page.getByTestId("bottom-bar").getByRole("button", { name: "Show rooms" }).click();
   await rail.getByRole("button", { name: "More", exact: true }).click();
   await expect(rail.getByTestId("rail-more").getByRole("link")).not.toHaveCount(0);
   await expect(rail.getByTestId("rail-more").getByRole("link", { name: "Search", exact: true })).toHaveCount(0);
   await rail.getByRole("button", { name: "Close", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(rail).toHaveCount(0);
 
   await page.evaluate(() => window.scrollTo(0, 900));
   await expect(input).toBeInViewport();
@@ -1034,7 +1049,7 @@ test("completed item capture notifies once and opens its review without resolvin
   await expect(panel.getByLabel("Assistant capture status"))
     .toContainText("Item capture queued. Review extracted proposals before saving.");
   await panel.getByRole("button", { name: "Close assistant" }).click();
-  await allItems(page).click();
+  await openAllItems(page);
   await expect(page).toHaveURL(/\/items$/);
 
   // A capture queued by the tool engine is first noticed by the review queue's idle poll.
@@ -1444,7 +1459,7 @@ test("item review edits survive closing the panel and switching views", async ({
   await panel.getByRole("checkbox", { name: "Select Blue Ethernet cable" }).uncheck();
 
   await panel.getByRole("button", { name: "Close assistant" }).click();
-  await allItems(page).click();
+  await openAllItems(page);
   await expect(page).toHaveURL(/\/items$/);
   await page.evaluate((path) => {
     window.history.pushState({}, "", path);
@@ -1508,7 +1523,7 @@ test("parked attachment survives a fresh header question without uploading or co
   await expect(composer).toHaveValue("This invoice is for the kitchen fridge");
   await expect(panel.getByText("invoice.pdf")).toBeVisible();
   await panel.getByRole("button", { name: "Close assistant" }).click();
-  await allItems(page).click();
+  await openAllItems(page);
   await expect(page).toHaveURL(/\/items$/);
   // Opening the list again clears the field, which had filtered the list. Wait for that
   // before typing the next question.
@@ -1552,7 +1567,7 @@ test("multiple captures restore after reload and an older notification opens its
     await expect(panel.getByLabel("Item name")).toHaveValue("Alpha cable");
     await panel.getByLabel("Item name").fill("Reviewed Alpha cable");
     await panel.getByRole("button", { name: "Close assistant" }).click();
-    await allItems(page).click();
+    await openAllItems(page);
     await page.getByRole("button", { name: "Open assistant, 5 unresolved reviews" }).click();
     await expect(panel.getByLabel("Item name")).toHaveValue("Reviewed Alpha cable");
     await header.fill("ordinary lookup");
@@ -1595,8 +1610,8 @@ test("multiple captures restore after reload and an older notification opens its
       await page.keyboard.press(index % 2 ? "Tab" : "Shift+Tab");
       expect(await panel.evaluate((element) => element.contains(document.activeElement))).toBe(true);
     }
-    // The page behind the sheet, with its rail of rooms and its bar, is out of reach.
-    for (const part of ["room-rail", "bottom-bar"]) {
+    // The page behind the sheet, with its bar, is out of reach.
+    for (const part of ["bottom-bar"]) {
       expect(await page.getByTestId(part).evaluate((element) =>
         Boolean(element.closest('[aria-hidden="true"], [inert]')),
       )).toBe(true);
@@ -1639,7 +1654,7 @@ test("multiple captures restore after reload and an older notification opens its
     await page.clock.fastForward(30_000);
     await expect(page.getByText("Validation invoice ready for review", { exact: true })).toHaveCount(1);
     await panel.getByRole("button", { name: "Close assistant" }).click();
-    await allItems(page).click();
+    await openAllItems(page);
     await expect(page.getByText("Validation invoice ready for review", { exact: true })).toHaveCount(1);
     await page.reload();
     await expect(page.getByText("Validation invoice ready for review", { exact: true })).toHaveCount(0);
@@ -1725,7 +1740,7 @@ test("multiple captures restore after reload and an older notification opens its
     await panel.getByRole("radio", { name: "Inventory photo" }).check();
     await panel.getByRole("button", { name: "Send question" }).click();
     await panel.getByRole("button", { name: "Close assistant" }).click();
-    await allItems(page).click();
+    await openAllItems(page);
     await page.reload();
     await expect(page.getByRole("button", { name: "Open assistant, 4 unresolved reviews" })).toBeVisible();
     status = "failed";
@@ -1763,7 +1778,7 @@ test("multiple captures restore after reload and an older notification opens its
     await expect(panel).toHaveCount(0);
     await expect(page).not.toHaveURL(/#assistant$/);
     // Back to the item list, where this test sends its photos from.
-    await allItems(page).click();
+    await openAllItems(page);
     await expect(page).toHaveURL(/\/items$/);
     // Nothing waits for review until the next photo is sent.
     exists = false;

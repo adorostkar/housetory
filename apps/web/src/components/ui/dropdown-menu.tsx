@@ -16,7 +16,8 @@ const DropdownMenuContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        "z-50 min-w-48 overflow-hidden rounded-xl border border-border/80 bg-popover p-1.5 text-popover-foreground shadow-lift data-[state=open]:animate-scale-in",
+        // A long menu on a short screen stays on the screen and scrolls.
+        "z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-border/80 bg-popover p-1.5 text-popover-foreground shadow-lift data-[state=open]:animate-scale-in",
         className,
       )}
       {...props}

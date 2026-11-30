@@ -744,7 +744,9 @@ for (const width of [390, 1440]) {
     await expect(input).toHaveValue("A draft for later");
     await expect(dialog.getByText("Synthetic answer from local records.")).toBeVisible();
     await dialog.getByRole("button", { name: "Close assistant" }).click();
-    // Another page, from the rail of rooms, and back into the assistant.
+    // Another page, from the list of rooms, and back into the assistant. On a phone
+    // the rooms are opened first, with the button in the bar.
+    if (width < 1024) await page.getByTestId("bottom-bar").getByRole("button", { name: "Show rooms" }).click();
     await page.getByRole("navigation", { name: "Rooms" }).getByRole("link", { name: /^On loan/ }).click();
     await expect(page).toHaveURL(/\/loans/);
     await trigger.click();

@@ -333,19 +333,31 @@ class Audit {
   async check(screen: string) {
     const { page } = this;
     // Let slide-in and fade-in animations end, so boxes are where they stay.
-    // Two seconds at most: a spinner never ends.
-    await page.evaluate(() =>
-      Promise.race([
-        Promise.all(
-          document
-            .getAnimations()
-            .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-            .map((animation) => animation.finished.catch(() => undefined)),
-        ),
-        new Promise((resolve) => setTimeout(resolve, 2000)),
-      ]),
-    );
-    await page.waitForTimeout(150);
+    // Two seconds at most: a spinner never ends. A message starts to slide in a
+    // moment after it is added, so this looks again until nothing moves.
+    for (let round = 0; round < 4; round += 1) {
+      await page.evaluate(() =>
+        Promise.race([
+          Promise.all(
+            document
+              .getAnimations()
+              .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+              .map((animation) => animation.finished.catch(() => undefined)),
+          ),
+          new Promise((resolve) => setTimeout(resolve, 2000)),
+        ]),
+      );
+      await page.waitForTimeout(150);
+      const moving = await page.evaluate(() =>
+        document
+          .getAnimations()
+          .some(
+            (animation) =>
+              animation.playState === "running" && animation.effect?.getComputedTiming().iterations !== Infinity,
+          ),
+      );
+      if (!moving) break;
+    }
     const result = await page.evaluate(auditInPage, MIN);
     expect(result.checked, `${screen}: nothing to measure`).toBeGreaterThan(0);
     // A page wider than the screen is shown zoomed out by a phone.
@@ -1121,15 +1133,18 @@ test("the shell: bar, rail, Add items, the assistant, menus and messages", async
         const rail = page.getByTestId("room-rail");
         const field = bar.getByRole("combobox", { name: "Search or ask about your inventory" });
         await page.goto("/items");
+        await expect(bar.getByRole("button", { name: "Show rooms" })).toBeVisible();
+        await audit.check("shell, bar with the rooms closed");
+        // The rooms lie over the page until one choice is made.
+        await bar.getByRole("button", { name: "Show rooms" }).click();
         await expect(rail).toBeVisible();
         await audit.check("shell, rail and bar");
         await rail.getByRole("button", { name: "More", exact: true }).click();
         await expect(rail.getByTestId("rail-more")).toBeVisible();
         await audit.check("shell, More rolled up");
         await rail.getByRole("button", { name: "Close", exact: true }).click();
-        await bar.getByRole("button", { name: "Hide rooms" }).click();
-        await audit.check("shell, rail hidden");
-        await bar.getByRole("button", { name: "Show rooms" }).click();
+        await page.keyboard.press("Escape");
+        await expect(rail).toHaveCount(0);
 
         await field.tap();
         await audit.check("shell, field in use");
@@ -1204,6 +1219,7 @@ test("the shell: bar, rail, Add items, the assistant, menus and messages", async
       await onTouchScreen(browser, testInfo, PHONES[0]!, async (audit) => {
         const { page } = audit;
         await page.goto("/items");
+        await page.getByTestId("bottom-bar").getByRole("button", { name: "Show rooms" }).click();
         await page.getByTestId("room-rail").getByRole("button", { name: /^Property:/ }).click();
         await expect(page.getByRole("menu")).toBeVisible();
         await audit.check("shell, property menu");
