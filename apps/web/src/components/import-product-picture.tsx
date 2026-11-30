@@ -6,6 +6,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { api, getApiErrorMessage } from "@/lib/api";
 import type { ImportBatchDetail } from "@/lib/types";
 
+/** Why a picture could not be used, in words for the user. */
+class PictureProblem extends Error {}
+
 interface ProductPicture {
   origin: "link" | "upload";
   source_name?: string | null;
@@ -39,48 +42,65 @@ export function ImportProductPicture({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const run = (request: () => Promise<ImportBatchDetail>) => {
-    if (busy || locked) return;
+  // One change of the picture at a time, from its first step to its last. The refs are
+  // read when a step runs, not when the part was drawn: a step that waited (for the
+  // clipboard, for the upload) must see what is true now.
+  const busyRef = React.useRef(false);
+  const lockedRef = React.useRef(locked);
+  lockedRef.current = locked;
+
+  const change = async (work: () => Promise<ImportBatchDetail>) => {
+    if (busyRef.current || lockedRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     onBusyChange?.(true);
     setError(null);
-    request()
-      .then(onChange)
-      .catch((caught) => setError(getApiErrorMessage(caught)))
-      .finally(() => {
-        setBusy(false);
-        onBusyChange?.(false);
-      });
+    try {
+      onChange(await work());
+    } catch (caught) {
+      setError(caught instanceof PictureProblem ? caught.message : getApiErrorMessage(caught));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+      onBusyChange?.(false);
+    }
   };
   const disabled = busy || locked;
 
-  const use = (file: File | null | undefined) => {
-    if (!file) return;
+  const upload = (file: File) => {
     if (!file.type.startsWith("image/")) {
-      setError("That is not a picture. Choose or paste an image.");
-      return;
+      throw new PictureProblem("That is not a picture. Choose or paste an image.");
+    }
+    // Asked again here: getting the picture may have taken a while.
+    if (lockedRef.current) {
+      throw new PictureProblem("The item is being added, so its picture was not changed.");
     }
     const form = new FormData();
     form.append("file", file);
-    run(() => api.postForm<ImportBatchDetail>(`/imports/${batch.id}/picture`, form));
+    return api.postForm<ImportBatchDetail>(`/imports/${batch.id}/picture`, form);
+  };
+  const use = (file: File | null | undefined) => {
+    if (file) void change(async () => upload(file));
   };
 
   // On a phone there is no paste key: the button asks the browser for the clipboard.
-  const pasteFromClipboard = async () => {
-    setError(null);
+  // The browser may wait for the user's permission, so the change counts as started
+  // from the press: nothing can be added while the picture may still change.
+  const pasteFromClipboard = () => change(async () => {
+    let entries: ClipboardItems;
     try {
-      for (const entry of await navigator.clipboard.read()) {
-        const type = entry.types.find((candidate) => candidate.startsWith("image/"));
-        if (!type) continue;
-        const blob = await entry.getType(type);
-        use(new File([blob], `pasted.${type.split("/")[1] ?? "png"}`, { type }));
-        return;
-      }
-      setError("There is no picture to paste. Copy a picture first.");
+      entries = await navigator.clipboard.read();
     } catch {
-      setError("The picture could not be pasted. Choose a file instead.");
+      throw new PictureProblem("The picture could not be pasted. Choose a file instead.");
     }
-  };
+    for (const entry of entries) {
+      const type = entry.types.find((candidate) => candidate.startsWith("image/"));
+      if (!type) continue;
+      const blob = await entry.getType(type);
+      return upload(new File([blob], `pasted.${type.split("/")[1] ?? "png"}`, { type }));
+    }
+    throw new PictureProblem("There is no picture to paste. Copy a picture first.");
+  });
   const canReadClipboard = typeof navigator !== "undefined"
     && typeof navigator.clipboard?.read === "function";
 
@@ -156,7 +176,7 @@ export function ImportProductPicture({
                   size="sm"
                   variant="ghost"
                   disabled={disabled}
-                  onClick={() => run(() => api.delete<ImportBatchDetail>(`/imports/${batch.id}/picture`))}
+                  onClick={() => void change(() => api.delete<ImportBatchDetail>(`/imports/${batch.id}/picture`))}
                 >
                   <Trash2 />
                   Remove picture

@@ -2,13 +2,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { api, ApiError } from "@/lib/api";
 import type { ImportReviewDraft } from "@/lib/assistant-documents";
 import type { ImportBatchDetail, ImportEntry } from "@/lib/types";
 import { writerId } from "@/lib/review-draft-store";
 import { BarEditorBoundary } from "@/components/shell/bar-editor";
+import { ImportProductPicture } from "@/components/import-product-picture";
 import { ImportDetailPage } from "@/pages/import-detail-page";
 
 vi.mock("sonner", () => ({
@@ -283,6 +284,100 @@ describe("ImportDetailPage review", () => {
     expect(api.delete).not.toHaveBeenCalled();
     await act(async () => finishApply());
     await waitFor(() => expect(screen.queryByRole("region", { name: "Product picture" })).not.toBeInTheDocument());
+  });
+
+  it("adds nothing from the press of Paste picture on, and lets go when the paste ends without a picture", async () => {
+    signedIn = true;
+    const link = { product_url: "https://shop.example/p/1" };
+    server = batchOf([entry("e1", "Ladder")], {
+      metadata: { ...link, product_picture: { origin: "link", source_name: "shop.example", version: "v1" } },
+    });
+    // The browser holds the clipboard read open, as it does while it asks for permission.
+    let clipboard: { resolve: (items: unknown[]) => void; reject: (error: Error) => void };
+    const read = vi.fn(() => new Promise<unknown[]>((resolve, reject) => { clipboard = { resolve, reject }; }));
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
+    onTestFinished(() => {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    });
+    vi.mocked(api.postForm).mockImplementation(async () => {
+      server = { ...server, metadata: { ...link, product_picture: { origin: "upload", version: "v2" } } };
+      return server as never;
+    });
+    renderPage();
+    const block = await screen.findByRole("region", { name: "Product picture" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Ladder" }));
+    const adds = () => [
+      ...screen.getAllByRole("button", { name: "Add 1 selected item" }),
+      within(row("Ladder")).getByRole("button", { name: "Add item" }),
+    ];
+    const paste = () => fireEvent.click(within(block).getByRole("button", { name: "Paste picture" }));
+    await within(block).findByRole("button", { name: "Paste picture" });
+
+    // From the press on, the picture may change: nothing can be added, also not by a
+    // press that reaches the page before the button is drawn as disabled.
+    paste();
+    for (const button of adds()) fireEvent.click(button);
+    await waitFor(() => { for (const button of adds()) expect(button).toBeDisabled(); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(api.post).not.toHaveBeenCalled();
+    // A second press while the first one waits starts no second read.
+    paste();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // The clipboard has no picture: the user is told, and the item can be added again.
+    await act(async () => clipboard.resolve([{ types: ["text/plain"], getType: async () => new Blob(["x"]) }]));
+    expect(await within(block).findByRole("alert")).toHaveTextContent("There is no picture to paste.");
+    for (const button of adds()) expect(button).toBeEnabled();
+    expect(api.postForm).not.toHaveBeenCalled();
+
+    // The browser refuses the clipboard: the same.
+    paste();
+    await waitFor(() => { for (const button of adds()) expect(button).toBeDisabled(); });
+    await act(async () => clipboard.reject(new Error("NotAllowedError")));
+    expect(await within(block).findByRole("alert")).toHaveTextContent("The picture could not be pasted.");
+    for (const button of adds()) expect(button).toBeEnabled();
+
+    // A picture: it is uploaded and shown, and only then can the item be added.
+    paste();
+    await waitFor(() => { for (const button of adds()) expect(button).toBeDisabled(); });
+    await act(async () => clipboard.resolve([
+      { types: ["image/png"], getType: async () => new Blob(["png"], { type: "image/png" }) },
+    ]));
+    await waitFor(() => expect(api.postForm).toHaveBeenCalledWith("/imports/batch-1/picture", expect.any(FormData)));
+    await waitFor(() => expect(within(block).getByRole("img")).toHaveAttribute("src", "/api/v1/imports/batch-1/picture?v=v2"));
+    for (const button of adds()) expect(button).toBeEnabled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("does not send a pasted picture that arrives after the item is being added", async () => {
+    // The reverse order cannot be reached through the page any more, so the part is
+    // tried alone: its paste waits, the item starts to be added, then the paste ends.
+    let clipboard: { resolve: (items: unknown[]) => void };
+    const read = vi.fn(() => new Promise<unknown[]>((resolve) => { clipboard = { resolve }; }));
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
+    onTestFinished(() => {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    });
+    const batch = batchOf([entry("e1", "Ladder")], { metadata: { product_url: "https://shop.example/p/1" } });
+    const busy = vi.fn();
+    const part = (locked: boolean) => (
+      <ImportProductPicture batch={batch} canWrite locked={locked} onChange={() => undefined} onBusyChange={busy} />
+    );
+    const { rerender } = render(part(false));
+    fireEvent.click(screen.getByRole("button", { name: "Paste picture" }));
+    expect(busy).toHaveBeenLastCalledWith(true);
+    // A page that did not wait starts to add the item. The part is locked from then on.
+    rerender(part(true));
+    await act(async () => clipboard.resolve([
+      { types: ["image/png"], getType: async () => new Blob(["png"], { type: "image/png" }) },
+    ]));
+    await waitFor(() => expect(busy).toHaveBeenLastCalledWith(false));
+    expect(api.postForm).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("The item is being added");
   });
 
   it("shows the picture again when it was changed elsewhere, and adds nothing", async () => {

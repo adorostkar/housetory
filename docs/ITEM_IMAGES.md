@@ -292,7 +292,9 @@ Rules:
   added.
 - In the review of an import, the item is added only with the picture the user
   looked at. While the picture is being replaced or removed, nothing can be
-  added. While the item is being added, the picture cannot be changed. The page
+  added. For **Paste picture** this starts at the press, because the browser may
+  first ask for permission to read the clipboard. While the item is being added,
+  the picture cannot be changed. The page
   sends the version of the picture it shows (`product_picture_version`) with the
   approval. If the import has another picture by then, for example one changed
   in another tab, the server answers `409 product_picture_changed`, adds

@@ -758,7 +758,7 @@ export function ImportDetailPage({
   // Checks the rows before anything is sent. A row with a problem is not sent; its
   // message is shown beside the field, and the row stays selected.
   const accept = (ids: string[]) => {
-    if (apply.isPending || pictureBusy) return;
+    if (apply.isPending || pictureBusyRef.current) return;
     const hierarchy = batch?.metadata.hierarchy === true;
     const found: Record<string, ImportEntryErrors> = {};
     const valid: string[] = [];
