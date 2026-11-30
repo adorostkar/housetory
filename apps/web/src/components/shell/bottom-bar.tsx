@@ -21,7 +21,7 @@ export function BottomBar({
   compact: boolean;
   hidden?: boolean;
   railOpen: boolean;
-  onToggleRail: () => void;
+  onToggleRail: (trigger: HTMLElement) => void;
   canAdd: boolean;
   onAdd: (trigger: HTMLElement) => void;
   keyboardOpen: boolean;
@@ -60,7 +60,7 @@ export function BottomBar({
             aria-label={railOpen ? "Hide rooms" : "Show rooms"}
             aria-pressed={railOpen}
             title={railOpen ? "Hide rooms" : "Show rooms"}
-            onClick={onToggleRail}
+            onClick={(event) => onToggleRail(event.currentTarget)}
             className={cn(
               "flex size-12 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               railOpen

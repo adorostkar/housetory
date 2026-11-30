@@ -64,7 +64,7 @@ export function PageHeader({
                 aria-label={`${title}. Show rooms`}
                 aria-haspopup="dialog"
                 aria-expanded={shell?.railOpen ?? false}
-                onClick={() => shell?.setRailOpen(true)}
+                onClick={(event) => shell?.setRailOpen(true, event.currentTarget)}
               >
                 <span className="min-w-0">{title}</span>
                 <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />

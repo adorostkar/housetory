@@ -86,12 +86,13 @@ test("phone rooms close after one choice and on a tap outside, from the bar butt
   const rail = page.getByTestId("room-rail");
   const title = page.getByRole("heading", { level: 1 }).getByRole("button");
   const openers = {
-    "the bar button": () => bar.getByRole("button", { name: "Show rooms" }).click(),
-    "the page title": () => title.click(),
+    "the bar button": bar.getByRole("button", { name: "Show rooms" }),
+    "the page title": title,
   };
 
-  for (const [opener, open] of Object.entries(openers)) {
+  for (const [opener, button] of Object.entries(openers)) {
     await test.step(`opened with ${opener}`, async () => {
+      const open = () => button.click();
       await page.goto("/items");
       await expect(title).toBeVisible();
       await expect(rail).toHaveCount(0);
@@ -108,6 +109,16 @@ test("phone rooms close after one choice and on a tap outside, from the bar butt
         await expect.poll(async () => (await rail.boundingBox())?.x).toBe(0);
       };
 
+      // Keyboard: Enter opens the rooms and takes the focus into them. Escape closes
+      // them, and the focus is back on the button that opened them.
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await expect(rail).toBeVisible();
+      await expect(rail.locator(":focus")).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(rail).toHaveCount(0);
+      await expect(button).toBeFocused();
+
       // More is not a destination: the rooms stay while it opens and closes.
       await openAndRest();
       await rail.getByRole("button", { name: "More", exact: true }).click();
@@ -116,16 +127,19 @@ test("phone rooms close after one choice and on a tap outside, from the bar butt
       await expect(rail.getByTestId("rail-more")).toHaveCount(0);
       await expect(rail).toBeVisible();
 
-      // The page that is already open is a choice too.
+      // The page that is already open is a choice too. The button is still there, so
+      // it has the focus again.
       await rail.getByRole("link", { name: "All", exact: true }).click();
       await expect(rail).toHaveCount(0);
       await expect(page).toHaveURL(/\/items$/);
+      await expect(button).toBeFocused();
 
       // A tap outside closes the rooms and does nothing else.
       await openAndRest();
       await page.mouse.click(...add);
       await expect(rail).toHaveCount(0);
       await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(button).toBeFocused();
 
       // Also on the rooms button under the dimmed page: it must not open them again.
       await openAndRest();
@@ -143,6 +157,9 @@ test("phone rooms close after one choice and on a tap outside, from the bar butt
       await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}$`));
       await expect(rail).toHaveCount(0);
       await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
+      // The bar stays on a new page, so its button has the focus again. The title of
+      // the page that was left is gone.
+      if (opener === "the bar button") await expect(button).toBeFocused();
       await page.reload();
       await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
       await expect(rail).toHaveCount(0);

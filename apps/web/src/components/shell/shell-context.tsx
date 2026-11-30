@@ -5,7 +5,8 @@ interface ShellState {
   compact: boolean;
   /** The rail lies over the page until one choice is made. It is not remembered. */
   railOpen: boolean;
-  setRailOpen: (open: boolean) => void;
+  /** `opener` is the button that opened the rail. It gets the focus back when the rail closes. */
+  setRailOpen: (open: boolean, opener?: HTMLElement) => void;
 }
 
 const ShellContext = React.createContext<ShellState | null>(null);
