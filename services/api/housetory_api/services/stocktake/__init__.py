@@ -42,6 +42,7 @@ from ...schemas.stocktake import (
 )
 from .. import lending
 from ..serializers import item_load_options, photo_url
+from ..take_outs import carried_quantities
 from .observations import create_observation as create_observation
 from .progress import (
     CHECKED_STATUSES,
@@ -206,6 +207,7 @@ def session_detail(
             ).all()
         }
     loan_quantities = lending.loan_quantities_for_items(db, household_id, list(current_items))
+    carried = carried_quantities(db, household_id, current_items.values(), on_loan=loan_quantities)
     rooms = list(
         db.scalars(
             select(Room).options(joinedload(Room.property)).where(Room.household_id == household_id)
@@ -233,7 +235,7 @@ def session_detail(
     for snapshot in snapshots:
         item = current_items.get(snapshot.item_id) if snapshot.item_id else None
         on_loan = loan_quantities.get(item.id, 0) if item else 0
-        at_home = item.available_quantity(on_loan) if item else 0
+        at_home = item.available_quantity(on_loan) - carried.get(item.id, 0) if item else 0
         photo = None
         if item is not None:
             photos = sorted(item.photos, key=lambda entry: (entry.sort_order, entry.created_at))

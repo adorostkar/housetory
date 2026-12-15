@@ -166,6 +166,22 @@ export interface ItemTakeOut {
   whereabouts: string | null;
 }
 
+/** Units inside an owned container that was taken out. Worked out by the server; never stored. */
+export interface WithContainer {
+  item_id: UUID;
+  location_id: UUID;
+  name: string;
+  quantity: number;
+  actor_name: string;
+  whereabouts: string | null;
+}
+
+/** Items inside an owned container: how many go with it when it is taken out. */
+export interface TakeOutContents {
+  going: number;
+  away: number;
+}
+
 export interface ItemListEntry {
   id: UUID;
   name: string;
@@ -175,6 +191,7 @@ export interface ItemListEntry {
   quantity: number;
   on_loan_quantity?: number;
   take_outs?: ItemTakeOut[];
+  with_container?: WithContainer | null;
   condition: ItemCondition;
   is_archived: boolean;
   disposition?: ItemDisposition | null;
@@ -242,6 +259,7 @@ export interface ItemStorage {
   direct_total_quantity: number;
   empty: boolean;
   categories: StorageCategoryCount[];
+  take_out_contents?: TakeOutContents | null;
   qr_url: string | null;
   qr_payload: string | null;
   qr_warning: string | null;

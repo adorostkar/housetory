@@ -59,6 +59,46 @@ test("take out a toolbox, find it in its usual room, and put it back", async ({ 
   await expect(place.getByText(`Taken out by ${owner}`)).toHaveCount(0);
 });
 
+test("take out a toolbox from its storage page; only the tools inside go with it", async ({ request, page }) => {
+  const stamp = Date.now();
+  const room = await createRoom(request, `Shed ${stamp}`);
+  const toolbox = `Toolbox ${stamp}`;
+  const { item } = await createItem(request, toolbox, room.id, null, 1);
+  const storage = await request.post(`/api/v1/items/${item.id}/storage`, { data: {} });
+  expect(storage.ok()).toBeTruthy();
+  const box = (await storage.json()).item.storage.location_id as string;
+  const hammer = `Hammer ${stamp}`;
+  await createItem(request, hammer, room.id, box, 1);
+  const saw = await createItem(request, `Saw ${stamp}`, room.id, box, 1);
+  const loan = await request.post("/api/v1/loans", {
+    data: { item_id: saw.item.id, borrower_name: "Sam", quantity: 1, lent_on: "2026-10-01", request_id: crypto.randomUUID() },
+  });
+  expect(loan.ok()).toBeTruthy();
+  const owner = (await (await request.get("/api/v1/auth/session")).json()).user.name;
+  const marked = `With ${toolbox}, taken out by ${owner}`;
+  const row = (name: string) => page.getByRole("link").filter({ hasText: name });
+
+  await page.goto(`/containers/${box}`);
+  await expect(page.getByText("1 item inside goes with it. 1 more is already away and stays as it is.")).toBeVisible();
+  await page.getByRole("button", { name: "Take out", exact: true }).click();
+  await expect(page.getByText(`Taken out by ${owner}`, { exact: true })).toBeVisible();
+  await expect(page.getByText("1 item inside is with it. 1 more is away on its own.")).toBeVisible();
+  await expect(row(hammer)).toContainText(marked);
+  await expect(row(`Saw ${stamp}`)).not.toContainText("taken out by");
+
+  await page.goto(`/items?q=${encodeURIComponent(hammer)}`);
+  await expect(row(hammer)).toContainText(marked);
+  await row(hammer).click();
+  await expect(page.getByRole("link", { name: toolbox })).toBeVisible();
+
+  await page.goto(`/containers/${box}`);
+  await page.reload();
+  await expect(row(hammer)).toContainText(marked);
+  await page.getByRole("button", { name: "Put back" }).click();
+  await expect(page.getByRole("button", { name: "Take out", exact: true })).toBeVisible();
+  await expect(row(hammer)).not.toContainText("taken out by");
+});
+
 async function undoFirstMatching(page: Page, text: string) {
   const item = page.locator("li").filter({ hasText: text }).first();
   await expect(item).toBeVisible();
@@ -85,7 +125,7 @@ test("lends partially, records returns, shows it on the loans list and undoes a 
   await page.goto(`/items/${item.item.id}`);
   await page.getByRole("button", { name: "Lend" }).first().click();
   await page.getByLabel("Borrower").fill(borrower);
-  await page.getByLabel("Quantity").fill("2");
+  await page.getByLabel("Quantity", { exact: true }).fill("2");
   // Dates and notes are optional and sit under "More options".
   await page.getByRole("button", { name: /More options/ }).click();
   await page.getByLabel("Lent on").fill("2026-01-01");

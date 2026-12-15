@@ -82,6 +82,7 @@ import { recordItemOpened } from "@/lib/recent-items";
 import {
   CONDITION_LABELS,
   availableUnits,
+  carriedUnits,
   formatCurrency,
   formatDate,
   formatRelativeDate,
@@ -222,6 +223,8 @@ export function ItemDetailPage({
   const loanSummary = loansQuery.data;
   const onLoan = loanSummary?.on_loan_quantity ?? item.on_loan_quantity ?? 0;
   const available = availableUnits(item, onLoan);
+  const carried = carriedUnits(item);
+  const inPlace = available - carried;
   const takenOut = takenOutUnits(item);
   const warrantyStatus = item.warranty?.status ?? "unknown";
   const locationTrail = item.location_path;
@@ -485,13 +488,19 @@ export function ItemDetailPage({
             </div>
           )}
         </div>
-        <ItemTakeOutControls key={item.id} item={item} available={available} canWrite={canWrite} />
+        <ItemTakeOutControls
+          key={item.id}
+          item={item}
+          available={available}
+          canWrite={canWrite}
+          contents={item.storage?.active ? item.storage.take_out_contents : null}
+        />
         {onLoan > 0 && (
           <div className="py-2">
             {loanSummary ? (
               <ItemLoanStatus
                 ownedQuantity={item.quantity}
-                atHomeQuantity={available}
+                atHomeQuantity={inPlace}
                 loans={loanSummary.loans}
                 canWrite={canWrite}
                 onReturnLoan={setReturnLoan}
@@ -579,14 +588,15 @@ export function ItemDetailPage({
                   </InfoRow>
                 )}
                 <InfoRow icon={Wallet} label="Quantity">
-                  {onLoan > 0 || takenOut > 0 ? (
+                  {onLoan > 0 || takenOut > 0 || carried > 0 ? (
                     <span>
                       Owned {item.quantity} ·{" "}
                       <span className="text-accent-foreground">
-                        {takenOut > 0 ? "in place" : "at home"} {available}
+                        {takenOut > 0 || carried > 0 ? "in place" : "at home"} {inPlace}
                       </span>{" "}
                       {onLoan > 0 && <>· <span className="text-brass">on loan {onLoan}</span></>}
                       {takenOut > 0 && ` · taken out ${takenOut}`}
+                      {item.with_container && ` · with ${item.with_container.name} ${carried}`}
                     </span>
                   ) : (
                     <span>{item.quantity}</span>

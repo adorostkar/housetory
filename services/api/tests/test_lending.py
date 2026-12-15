@@ -11,6 +11,7 @@ from housetory_api.models import Household, HouseholdMember, User
 from housetory_api.schemas.lending import LoanCreate, LoanReturnCreate
 from housetory_api.security import hash_password
 from housetory_api.services import history, lending
+from housetory_api.services.ai_tools.whereabouts_tools import tool_locate_item
 from housetory_api.services.auth import create_session
 
 
@@ -322,6 +323,100 @@ def test_taken_out_units_and_open_loans_share_stock(owner_client):
         summary["on_loan_quantity"],
         summary["available_quantity"],
     ) == (4, 1, 0)
+
+
+def _storage_item(client, name, room_id, location_id=None):
+    item = create_item(client, name, room_id, location_id)
+    response = client.post(f"/api/v1/items/{item['id']}/storage", json={})
+    assert response.status_code == 200, response.text
+    return item, response.json()["item"]["storage"]["location_id"]
+
+
+def _take_out(client, item_id, **payload):
+    response = client.post(f"/api/v1/items/{item_id}/take-outs", json=payload)
+    assert response.status_code == 200, response.text
+    return response.json()["item"]["take_outs"][-1]
+
+
+def _with(client, item_id):
+    return client.get(f"/api/v1/items/{item_id}").json()["item"]["with_container"]
+
+
+def test_taken_out_toolbox_marks_only_what_is_inside(owner_client):
+    room = create_room(owner_client, "Storage")
+    toolbox, box = _storage_item(owner_client, "Toolbox", room["id"])
+    hammer = create_item(owner_client, "Hammer", room["id"], box)
+    saw = create_item(owner_client, "Saw", room["id"], box)
+    drill = create_item(owner_client, "Drill", room["id"], box)
+    screws = create_item(owner_client, "Screws", room["id"], box, quantity=3)
+    bit_case, bit_box = _storage_item(owner_client, "Bit case", room["id"], box)
+    bits = create_item(owner_client, "Bits", room["id"], bit_box)
+    socket_set, socket_box = _storage_item(owner_client, "Socket set", room["id"], box)
+    sockets = create_item(owner_client, "Sockets", room["id"], socket_box)
+    saw_loan = create_loan(owner_client, saw["id"]).json()
+    assert create_loan(owner_client, screws["id"]).status_code == 201
+    assert create_loan(owner_client, socket_set["id"]).status_code == 201
+    drill_entry = _take_out(owner_client, drill["id"], whereabouts="kitchen")
+    _take_out(owner_client, screws["id"])
+    _take_out(owner_client, bit_case["id"], whereabouts="in the car")
+
+    toolbox_url = f"/api/v1/items/{toolbox['id']}"
+    going = {"going": 2, "away": 6}
+    assert owner_client.get(toolbox_url).json()["item"]["storage"]["take_out_contents"] == going
+    toolbox_entry = _take_out(owner_client, toolbox["id"], whereabouts="in the garage")
+
+    with_toolbox = {
+        "item_id": toolbox["id"],
+        "location_id": box,
+        "name": "Toolbox",
+        "actor_name": "Ada Lovelace",
+        "whereabouts": "in the garage",
+    }
+    assert _with(owner_client, hammer["id"]) == {**with_toolbox, "quantity": 1}
+    assert _with(owner_client, screws["id"]) == {**with_toolbox, "quantity": 1}
+    assert _with(owner_client, bits["id"]) == {
+        "item_id": bit_case["id"],
+        "location_id": bit_box,
+        "name": "Bit case",
+        "quantity": 1,
+        "actor_name": "Ada Lovelace",
+        "whereabouts": "in the car",
+    }
+    for away in (saw, drill, bit_case, socket_set, sockets, toolbox):
+        assert _with(owner_client, away["id"]) is None, away["name"]
+
+    container = owner_client.get(f"/api/v1/containers/{box}").json()
+    assert container["take_out_contents"] == going
+    assert container["owner_item_detail"]["take_outs"][0]["id"] == toolbox_entry["id"]
+    rows = {row["name"]: row["with_container"] for row in container["items"]}
+    assert rows["Hammer"]["name"] == "Toolbox" and rows["Saw"] is None
+    (found,) = owner_client.get(
+        "/api/v1/items", params={"q": "Hammer", "representation": "summary"}
+    ).json()["items"]
+    assert found["with_container"] == {**with_toolbox, "quantity": 1}
+    with SessionLocal() as db:
+        answer = tool_locate_item(
+            db, household_id(owner_client), {"q": "Hammer"}, household_reminder_days=0
+        )
+    assert "1 with Toolbox, taken out by Ada Lovelace (in the garage)" in answer.summary
+    assert answer.facts["whereabouts"]["at_home_quantity"] == 0
+
+    assert create_return(owner_client, saw_loan["id"]).status_code == 200
+    drill_url = f"/api/v1/items/{drill['id']}/take-outs/{drill_entry['id']}"
+    assert owner_client.delete(drill_url).status_code == 200
+    assert create_loan(owner_client, hammer["id"]).status_code == 201
+    assert _with(owner_client, saw["id"])["quantity"] == 1
+    assert _with(owner_client, drill["id"])["quantity"] == 1
+    assert _with(owner_client, hammer["id"]) is None
+    contents = owner_client.get(toolbox_url).json()["item"]["storage"]["take_out_contents"]
+    assert contents == {"going": 3, "away": 5}
+    _take_out(owner_client, saw["id"])
+    assert _with(owner_client, saw["id"]) is None
+
+    put_back = f"{toolbox_url}/take-outs/{toolbox_entry['id']}"
+    assert owner_client.delete(put_back).status_code == 200
+    assert _with(owner_client, saw["id"]) is None
+    assert _with(owner_client, bits["id"])["name"] == "Bit case"
 
 
 def test_quantity_archive_and_delete_rules_with_open_loans(owner_client):

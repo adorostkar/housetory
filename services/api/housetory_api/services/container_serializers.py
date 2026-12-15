@@ -30,6 +30,7 @@ from .containers import (
 from .hierarchy import descendant_ids, descendant_totals
 from .lending import loan_quantities_for_items
 from .serializers import document_brief, item_load_options, item_summary
+from .take_outs import contents_going_with, with_container_map
 
 
 def qr_urls(location: StorageLocation) -> tuple[str, str, str | None]:
@@ -277,9 +278,14 @@ def serialize_container_detail(
     items = load_container_items(db, household_id, location.id)
     path_map = location_path_map(db, household_id)
     loan_quantities = loan_quantities_for_items(db, household_id, [item.id for item in items])
+    carried = with_container_map(db, household_id, items, on_loan=loan_quantities)
     summaries = []
     for item in items:
-        summary = item_summary(item, on_loan_quantity=loan_quantities.get(item.id, 0))
+        summary = item_summary(
+            item,
+            on_loan_quantity=loan_quantities.get(item.id, 0),
+            with_container=carried.get(item.id),
+        )
         if item.storage_location_id:
             summary = summary.model_copy(
                 update={"location_path": path_map.get(item.storage_location_id, [])}
@@ -341,6 +347,7 @@ def serialize_container_detail(
         for room in room_ancestors(db, household_id, location.room_id)
     ]
     owner_item_detail = None
+    take_out_contents = None
     if location.owner_item_id is not None:
         owner_item = db.scalar(
             select(Item)
@@ -351,7 +358,14 @@ def serialize_container_detail(
             owner_on_loan = loan_quantities_for_items(db, household_id, [owner_item.id]).get(
                 owner_item.id, 0
             )
-            owner_item_detail = item_summary(owner_item, on_loan_quantity=owner_on_loan)
+            owner_item_detail = item_summary(
+                owner_item,
+                on_loan_quantity=owner_on_loan,
+                with_container=with_container_map(
+                    db, household_id, [owner_item], on_loan={owner_item.id: owner_on_loan}
+                ).get(owner_item.id),
+            )
+            take_out_contents = contents_going_with(db, household_id, location.id, items)
     return ContainerDetail(
         **base.model_dump(),
         room_path=room_path,
@@ -360,4 +374,5 @@ def serialize_container_detail(
         documents=[document_brief(document) for document in documents],
         summary=summary,
         owner_item_detail=owner_item_detail,
+        take_out_contents=take_out_contents,
     )

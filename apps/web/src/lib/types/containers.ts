@@ -1,6 +1,6 @@
 import type { ContainerType, LocationKind, UUID } from "@/lib/types/core";
 import type { DocumentBrief, ItemReference } from "@/lib/types/documents";
-import type { ItemSummary } from "@/lib/types/items";
+import type { ItemSummary, TakeOutContents } from "@/lib/types/items";
 import type { LocationBrief, PropertyBrief, RoomBrief } from "@/lib/types/places";
 
 export interface ContainerCategoryCount {
@@ -73,6 +73,7 @@ export interface ContainerDetail extends Container {
   documents: DocumentBrief[];
   summary: ContainerSummary;
   owner_item_detail?: ItemSummary | null;
+  take_out_contents?: TakeOutContents | null;
 }
 
 export interface ContainerList {

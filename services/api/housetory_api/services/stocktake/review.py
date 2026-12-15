@@ -30,6 +30,7 @@ from ...schemas.stocktake import (
 )
 from .. import history, lending
 from ..serializers import item_load_options
+from ..take_outs import carried_quantities
 from .progress import _latest_observations, _refresh_progress, _session_out, get_session
 from .snapshot import _full_path, _hash, _json_safe, _location_path_map, _room_path_map
 
@@ -74,6 +75,7 @@ def _review_session(
         else {}
     )
     loan_quantities = lending.loan_quantities_for_items(db, household_id, list(items))
+    carried = carried_quantities(db, household_id, items.values(), on_loan=loan_quantities)
     rooms = {
         room.id: room
         for room in db.scalars(select(Room).where(Room.household_id == household_id)).all()
@@ -102,6 +104,7 @@ def _review_session(
             continue
         item = items.get(snapshot.item_id) if snapshot.item_id else None
         on_loan = loan_quantities.get(item.id, 0) if item else 0
+        away = (item.taken_out_quantity + carried.get(item.id, 0)) if item else 0
         current_path = (
             _full_path(
                 item.room_id,
@@ -129,10 +132,7 @@ def _review_session(
                 )
         proposed_quantity = None
         if observation.status in APPLY_STATUSES:
-            proposed_quantity = (
-                max(0, observation.counted_quantity or 0)
-                + on_loan + (item.taken_out_quantity if item else 0)
-            )
+            proposed_quantity = max(0, observation.counted_quantity or 0) + on_loan + away
         conflict: str | None = None
         if item is None:
             conflict = "This item was deleted after the observation. It cannot be corrected."
@@ -178,8 +178,8 @@ def _review_session(
         elif quantity_needed:
             action = "set_quantity"
         warnings: list[str] = []
-        if item and item.taken_out_quantity:
-            warnings.append(f"{item.taken_out_quantity} taken-out unit(s) remain owned.")
+        if away:
+            warnings.append(f"{away} taken-out unit(s) remain owned.")
         if on_loan > 0:
             warnings.append(
                 f"{on_loan} unit(s) are on loan and remain owned; only at-home stock was counted."

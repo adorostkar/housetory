@@ -40,6 +40,7 @@ from ..schemas.items import (
     PhotoOut,
     RoomBrief,
     TagBrief,
+    WithContainerOut,
 )
 from ..schemas.properties import PropertyBrief
 from ..schemas.purchases import PurchaseBrief, PurchaseOut
@@ -412,6 +413,7 @@ def item_summary(
     *,
     household_reminder_days: int | None = None,
     on_loan_quantity: int = 0,
+    with_container: WithContainerOut | None = None,
 ) -> ItemSummary:
     return _item_summary(
         item,
@@ -419,6 +421,7 @@ def item_summary(
         purchase=purchase_out(item.purchase) if item.purchase else None,
         household_reminder_days=household_reminder_days,
         on_loan_quantity=on_loan_quantity,
+        with_container=with_container,
     )
 
 
@@ -428,6 +431,7 @@ def item_list_entry(
     purchase_item_count: int = 0,
     household_reminder_days: int | None = None,
     on_loan_quantity: int = 0,
+    with_container: WithContainerOut | None = None,
 ) -> ItemListEntry:
     return _item_summary(
         item,
@@ -435,6 +439,7 @@ def item_list_entry(
         purchase=purchase_brief(item.purchase, purchase_item_count) if item.purchase else None,
         household_reminder_days=household_reminder_days,
         on_loan_quantity=on_loan_quantity,
+        with_container=with_container,
     )
 
 
@@ -445,6 +450,7 @@ def _item_summary[Summary: ItemSummaryBase](
     purchase: PurchaseBrief | None,
     household_reminder_days: int | None,
     on_loan_quantity: int,
+    with_container: WithContainerOut | None = None,
 ) -> Summary:
     warranty = item.warranty
     reminder_days = (
@@ -469,6 +475,7 @@ def _item_summary[Summary: ItemSummaryBase](
         model=item.model,
         quantity=item.quantity,
         take_outs=item.take_outs,
+        with_container=with_container,
         on_loan_quantity=on_loan_quantity,
         condition=item.condition,
         is_archived=item.is_archived,
@@ -538,11 +545,13 @@ def item_detail(
     location_path: list[LocationBrief] | None = None,
     storage: ItemStorageOut | None = None,
     on_loan_quantity: int = 0,
+    with_container: WithContainerOut | None = None,
 ) -> ItemDetail:
     summary = item_summary(
         item,
         household_reminder_days=household_reminder_days,
         on_loan_quantity=on_loan_quantity,
+        with_container=with_container,
     )
     return ItemDetail(
         **summary.model_dump(exclude={"location_path"}),

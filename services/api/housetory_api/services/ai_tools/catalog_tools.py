@@ -39,6 +39,7 @@ from ..containers import (
 )
 from ..items import get_item
 from ..lending import item_loan_summary
+from ..take_outs import with_container_map
 from .inventory_query import _match_locations, _match_rooms, inventory_totals, search_inventory
 from .references import (
     ToolResult,
@@ -279,28 +280,45 @@ def tool_get_item_details(
     if not item_id:
         raise ValueError("item_id is required")
     item = get_item(db, household_id, uuid.UUID(str(item_id)))
-    detail = item_detail(item, household_reminder_days=household_reminder_days)
+    loan_summary = item_loan_summary(db, household_id, item.id)
+    with_container = with_container_map(
+        db, household_id, [item], on_loan={item.id: loan_summary.on_loan_quantity}
+    ).get(item.id)
+    detail = item_detail(
+        item,
+        household_reminder_days=household_reminder_days,
+        on_loan_quantity=loan_summary.on_loan_quantity,
+        with_container=with_container,
+    )
     summary = f"{detail.name}: "
     parts = []
     if detail.room:
         parts.append(
-            f"usual room: {detail.room.name}" if item.take_outs else f"in {detail.room.name}"
+            f"usual room: {detail.room.name}"
+            if item.take_outs or with_container
+            else f"in {detail.room.name}"
         )
     if detail.location:
         parts.append(f"at {detail.location.identifier or detail.location.name}")
     if detail.brand or detail.model:
         parts.append(f"{detail.brand or ''} {detail.model or ''}".strip())
-    loan_summary = item_loan_summary(db, household_id, detail.id)
     if item.take_outs:
         parts.extend(
             f"{entry.quantity} taken out by {entry.actor_name}"
             + (f" ({entry.whereabouts})" if entry.whereabouts else "")
             for entry in item.take_outs
         )
-    if loan_summary.on_loan_quantity:
+    if with_container:
         parts.append(
-            f"{loan_summary.on_loan_quantity} on loan, {loan_summary.available_quantity} at home"
+            f"{with_container.quantity} with {with_container.name}, taken out by "
+            f"{with_container.actor_name}"
+            + (f" ({with_container.whereabouts})" if with_container.whereabouts else "")
         )
+    if loan_summary.on_loan_quantity:
+        at_home = loan_summary.available_quantity - (
+            with_container.quantity if with_container else 0
+        )
+        parts.append(f"{loan_summary.on_loan_quantity} on loan, {at_home} at home")
     summary += ", ".join(parts) if parts else "no location recorded"
     return ToolResult(
         tool="get_item_details",

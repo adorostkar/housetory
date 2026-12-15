@@ -66,6 +66,31 @@ storage place; an empty Contents tab also offers **Add items**.
   a storage-bearing item is deliberately blocked because the original deleted
   place cannot be restored coherently without an explicit item move.
 
+## Taking it out
+
+You can **Take out** an item that holds things, like a toolbox. Use the item
+page or its storage page (the page its QR code opens). The toolbox gets one
+take-out record. The things inside get no record of their own.
+
+- What is inside goes with it. Before you tap, the page says how many, for
+  example “5 items inside go with it”.
+- Only things that are really inside are marked: “With Toolbox, taken out by
+  Ali”. The note, like “in the garage”, is shown too.
+- A thing that is on loan, or taken out on its own, is not marked. The page
+  says so, for example “2 more are already away and stay as they are”.
+- For a stack, only the units still inside are marked, for example “1 with
+  Toolbox”.
+- A box inside the toolbox that is on loan takes its contents with it. They are
+  not marked. A box inside that was taken out on its own marks its contents
+  with that box.
+- The marks are worked out each time you look. Lend a tool or take it out on
+  its own, and its mark goes away. Return it or put it back, and the mark comes
+  back.
+- **Put back** on the toolbox clears the marks on everything inside.
+- A tool can still be lent or taken out on its own while the toolbox is out.
+- Stocktake and evidence exports count the marked units as taken out, not at
+  home. Borrowed things kept in the toolbox are not counted.
+
 ## Lending
 
 ![Explicit contents-included lending](walkthrough/item-storage/02-lend-with-contents.png)

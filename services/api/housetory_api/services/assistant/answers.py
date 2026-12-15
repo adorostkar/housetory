@@ -198,6 +198,14 @@ def _answer_fact_lines(result: ToolResult) -> list[str]:
                 + (f": {entry['whereabouts']}" if entry.get("whereabouts") else "")
                 + "."
             )
+        carried = whereabouts.get("with_container")
+        if isinstance(carried, dict):
+            lines.append(
+                f"{carried['quantity']} with {carried['name']}, taken out by "
+                f"{carried['actor_name']}"
+                + (f": {carried['whereabouts']}" if carried.get("whereabouts") else "")
+                + "."
+            )
         for loan in whereabouts.get("loans") or []:
             lines.append(
                 f"Open loan: {loan.get('borrower_name') or 'unnamed borrower'} has "

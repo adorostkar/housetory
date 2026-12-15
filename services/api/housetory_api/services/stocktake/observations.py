@@ -25,6 +25,7 @@ from ...schemas.stocktake import (
     StocktakeObservationIn,
 )
 from .. import lending
+from ..take_outs import carried_quantities
 from .progress import _refresh_progress, get_session
 from .snapshot import _full_path, _hash, _location_path_map, _room_path_map, _trim
 
@@ -82,6 +83,11 @@ def _destination(
         _location_path_map(locations),
     )
     return room, location, path
+
+
+def _at_home(db: Session, household_id: uuid.UUID, item: Item, on_loan: int) -> int:
+    carried = carried_quantities(db, household_id, [item], on_loan={item.id: on_loan})
+    return item.available_quantity(on_loan) - carried.get(item.id, 0)
 
 
 def _observation_payload(payload: StocktakeObservationIn) -> dict[str, Any]:
@@ -170,7 +176,7 @@ def create_observation(
                 raise ApiError(422, "linked_item_not_found", "The linked item does not exist.")
             on_loan = lending.outstanding_quantity(db, household_id, item.id)
             owned = item.quantity
-            at_home = item.available_quantity(on_loan)
+            at_home = _at_home(db, household_id, item, on_loan)
         if payload.room_id is not None or payload.container_id is not None:
             observed_room, observed_location, observed_path = _destination(
                 db, household_id, payload.room_id, payload.container_id
@@ -227,7 +233,7 @@ def create_observation(
                 "stocktake so loaned units are not treated as missing.",
             )
         owned = item.quantity
-        at_home = item.available_quantity(on_loan)
+        at_home = _at_home(db, household_id, item, on_loan)
         if payload.status == StocktakeObservationStatus.PRESENT.value:
             if counted != at_home:
                 raise ApiError(

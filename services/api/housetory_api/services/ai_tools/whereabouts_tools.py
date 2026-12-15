@@ -482,7 +482,8 @@ def tool_locate_item(
     home = _home_path(db, household_id, item)
     owned = loan_summary.owned_quantity
     on_loan = loan_summary.on_loan_quantity
-    at_home = loan_summary.available_quantity
+    with_container = summaries[0].with_container
+    at_home = loan_summary.available_quantity - (with_container.quantity if with_container else 0)
     open_loans = [loan for loan in loan_summary.loans if loan.outstanding_quantity > 0]
     loan_facts = [
         {
@@ -501,6 +502,7 @@ def tool_locate_item(
         at_home=at_home,
         home=home,
         open_loans=open_loans,
+        with_container=with_container,
     )
     if borrowed_matches:
         summary += (
@@ -548,6 +550,9 @@ def tool_locate_item(
                     }
                     for entry in item.take_outs
                 ],
+                "with_container": (
+                    with_container.model_dump(mode="json") if with_container else None
+                ),
                 "home_path": home,
                 "loans": loan_facts,
             },

@@ -25,6 +25,7 @@ from ...schemas.stocktake import (
     StocktakeStartIn,
 )
 from .. import lending
+from ..take_outs import carried_quantities
 
 
 def _hash(value: Any) -> str:
@@ -264,10 +265,11 @@ def _scope_snapshot_rows(
     loan_quantities = lending.loan_quantities_for_items(
         db, household_id, [item.id for item in items]
     )
+    carried = carried_quantities(db, household_id, items, on_loan=loan_quantities)
     rows: list[dict[str, Any]] = []
     for item in items:
         on_loan = min(item.quantity, max(0, loan_quantities.get(item.id, 0)))
-        at_home = item.available_quantity(on_loan)
+        at_home = item.available_quantity(on_loan) - carried.get(item.id, 0)
         room_name = room_names.get(item.room_id) if item.room_id else None
         location = (
             locations_by_id.get(item.storage_location_id) if item.storage_location_id else None

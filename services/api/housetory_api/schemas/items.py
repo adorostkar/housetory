@@ -61,6 +61,13 @@ class StorageCategoryCount(BaseModel):
     total_quantity: int = 0
 
 
+class TakeOutContentsOut(BaseModel):
+    """Items inside an owned container: how many go with it when it is taken out."""
+
+    going: int = 0
+    away: int = 0
+
+
 class ItemStorageOut(BaseModel):
     """The storage place an owned item provides.
 
@@ -81,6 +88,7 @@ class ItemStorageOut(BaseModel):
     direct_total_quantity: int = 0
     empty: bool = True
     categories: list[StorageCategoryCount] = Field(default_factory=list)
+    take_out_contents: TakeOutContentsOut | None = None
     qr_url: str | None = None
     qr_payload: str | None = None
     qr_warning: str | None = None
@@ -174,6 +182,20 @@ class TakeOutOut(ORMModel):
     whereabouts: str | None
 
 
+class WithContainerOut(BaseModel):
+    """Units inside an owned container that was taken out, such as a toolbox.
+
+    Worked out from where the units are each time; nothing is stored for them.
+    """
+
+    item_id: uuid.UUID
+    location_id: uuid.UUID
+    name: str
+    quantity: int
+    actor_name: str
+    whereabouts: str | None = None
+
+
 class ItemSummaryBase(ORMModel):
     id: uuid.UUID
     name: str
@@ -183,6 +205,7 @@ class ItemSummaryBase(ORMModel):
     quantity: int
     on_loan_quantity: int = 0
     take_outs: list[TakeOutOut] = Field(default_factory=list)
+    with_container: WithContainerOut | None = None
     condition: str
     is_archived: bool
     disposition: ItemDisposition | None = None

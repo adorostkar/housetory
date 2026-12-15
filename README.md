@@ -65,6 +65,10 @@ Tailscale is optional.
   It stays listed in its usual place and shows who took it out. You can add a
   short note, like “in the garage”. For a stack, choose how many to take.
   **Put back** returns those units. Only units in the usual place can be lent.
+  Taking out an item that holds things, like a toolbox, takes what is inside
+  with it. You can do it on the item page or on its storage page. The things
+  inside show “With Toolbox, taken out by …”. Things that are on loan or taken
+  out on their own are not marked. **Put back** on the toolbox brings them all back.
 - Items with search across room, place, category, tag and item fields; quantities,
   condition, categories and tags. The item list is ordered by **Recent**
   (the default), **Newest**, **Name** or **Location**. Recent puts the items

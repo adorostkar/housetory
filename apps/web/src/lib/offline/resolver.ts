@@ -332,6 +332,9 @@ function containerDetail(copy: OfflineCopy, containerId: string): ContainerDetai
   const items = inside(containerId).sort((a, b) => compareText(a.name, b.name));
   const direct = items.filter((item) => item.location?.id === containerId);
   const quantity = (rows: ItemDetail[]) => rows.reduce((sum, item) => sum + item.quantity, 0);
+  const owner = container.owner_item
+    ? (copy.snapshot.items.find((item) => item.id === container.owner_item?.id) ?? null)
+    : null;
 
   const byContainerId = new Map(containers.items.map((entry) => [entry.id, entry]));
   const children: ContainerChild[] = locations.items
@@ -384,9 +387,8 @@ function containerDetail(copy: OfflineCopy, containerId: string): ContainerDetai
         .sort((a, b) => b.total_quantity - a.total_quantity || compareText(a.name, b.name)),
       label_generated_at: container.label_generated_at,
     },
-    owner_item_detail: container.owner_item
-      ? (copy.snapshot.items.find((item) => item.id === container.owner_item?.id) ?? null)
-      : null,
+    owner_item_detail: owner,
+    take_out_contents: owner?.storage?.take_out_contents ?? null,
   };
 }
 

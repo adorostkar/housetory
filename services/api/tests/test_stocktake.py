@@ -291,6 +291,25 @@ def test_stocktake_keeps_taken_out_units_when_correcting_shelf_count(owner_clien
     assert owner_client.get(f"{url}/loans").json()["available_quantity"] == 1
 
 
+def test_stocktake_counts_tools_in_a_taken_out_toolbox_as_away(owner_client):
+    room = create_room(owner_client, "Storage")
+    toolbox = create_item(owner_client, "Toolbox", room["id"])
+    enabled = owner_client.post(f"/api/v1/items/{toolbox['id']}/storage", json={})
+    box = enabled.json()["item"]["storage"]["location_id"]
+    screws = create_item(owner_client, "Screws", room["id"], box, quantity=3)
+    create_loan(owner_client, screws["id"])
+    toolbox_url = f"/api/v1/items/{toolbox['id']}/take-outs"
+    assert owner_client.post(toolbox_url, json={}).status_code == 200
+    session_id = start(owner_client, room_ids=[room["id"]]).json()["id"]
+    row = item_row(owner_client, session_id, screws["id"])
+    assert row["expected_at_home_quantity"] == row["current"]["at_home_quantity"] == 0
+    response = observe(owner_client, session_id, row, "quantity_discrepancy", counted_quantity=1)
+    assert response.status_code == 201, response.text
+    (proposal,) = review(owner_client, session_id)["proposals"]
+    assert proposal["proposed_quantity"] == 4
+    assert "2 taken-out unit(s) remain owned." in proposal["warnings"]
+
+
 def test_moved_observation_requires_existing_places_and_applies_after_review(owner_client):
     room_a = create_room(owner_client, "Room A")
     room_b = create_room(owner_client, "Room B")

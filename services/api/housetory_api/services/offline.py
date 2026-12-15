@@ -15,6 +15,7 @@ from . import lending, storage, storage_items
 from .container_serializers import location_path_map
 from .households import offline_copy_allowed
 from .serializers import item_detail, item_load_options
+from .take_outs import with_container_map
 
 SMALL_PHOTO_EDGE = 480
 SMALL_PHOTO_QUALITY = 70
@@ -46,6 +47,7 @@ def snapshot_items(db: Session, household: Household) -> list[ItemDetail]:
     )
     paths = location_path_map(db, household_id)
     on_loan = lending.loan_quantities_for_items(db, household_id, [item.id for item in items])
+    carried = with_container_map(db, household_id, items, on_loan=on_loan)
     storage_owner_ids = set(
         db.scalars(
             select(StorageLocation.owner_item_id).where(
@@ -68,6 +70,7 @@ def snapshot_items(db: Session, household: Household) -> list[ItemDetail]:
                 else None
             ),
             on_loan_quantity=on_loan.get(item.id, 0),
+            with_container=carried.get(item.id),
         )
         for document in detail.documents:
             document.extracted_text = None

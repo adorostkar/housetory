@@ -33,6 +33,7 @@ from ...schemas.items import (
     PhotoOrderRequest,
     TakeOutCreate,
     TakeOutWhereabouts,
+    WithContainerOut,
 )
 from ...services import items as item_service
 from ...services import lending, storage, storage_items
@@ -49,6 +50,7 @@ from ...services.serializers import (
     item_summary_load_options,
     photo_out,
 )
+from ...services.take_outs import with_container_map
 from ..deps import AuthContext, require_auth
 from ..errors import ApiError
 
@@ -90,6 +92,12 @@ def _category(db: Session, household_id: uuid.UUID, category_id: uuid.UUID) -> C
     return item_service.category(db, household_id, category_id)
 
 
+def _with_container(
+    db: Session, household_id: uuid.UUID, item: Item, loan_quantities: dict[uuid.UUID, int]
+) -> WithContainerOut | None:
+    return with_container_map(db, household_id, [item], on_loan=loan_quantities).get(item.id)
+
+
 def _detail_response(db: Session, household_id: uuid.UUID, item: Item) -> ItemDetailResponse:
     path = (
         location_breadcrumb(db, household_id, item.storage_location_id)
@@ -104,6 +112,7 @@ def _detail_response(db: Session, household_id: uuid.UUID, item: Item) -> ItemDe
             location_path=path,
             storage=storage_items.storage_out(db, household_id, item.id),
             on_loan_quantity=loan_quantities.get(item.id, 0),
+            with_container=_with_container(db, household_id, item, loan_quantities),
         )
     )
 
@@ -269,6 +278,7 @@ def list_items(
     loan_quantities = lending.loan_quantities_for_items(
         db, auth.household.id, [item.id for item in items]
     )
+    carried = with_container_map(db, auth.household.id, items, on_loan=loan_quantities)
     if representation == "summary":
         purchase_ids = {item.purchase_id for item in items if item.purchase_id}
         purchase_counts = (
@@ -289,13 +299,18 @@ def list_items(
                 item,
                 purchase_item_count=purchase_counts.get(item.purchase_id, 0),
                 on_loan_quantity=loan_quantities.get(item.id, 0),
+                with_container=carried.get(item.id),
             ).model_copy(update={"location_path": path_map.get(item.storage_location_id, [])})
             for item in items
         ]
         return ItemSummaryList(items=entries, total=total, limit=limit, offset=offset)
     summaries = []
     for item in items:
-        summary = item_summary(item, on_loan_quantity=loan_quantities.get(item.id, 0))
+        summary = item_summary(
+            item,
+            on_loan_quantity=loan_quantities.get(item.id, 0),
+            with_container=carried.get(item.id),
+        )
         if item.storage_location_id:
             summary = summary.model_copy(
                 update={"location_path": path_map.get(item.storage_location_id, [])}
@@ -323,11 +338,14 @@ def create_item(
         if item.storage_location_id
         else []
     )
+    loan_quantities = lending.loan_quantities_for_items(db, auth.household.id, [item.id])
     return ItemDetailResponse(
         item=item_detail(
             item,
             location_path=path,
             storage=storage_items.storage_out(db, auth.household.id, item.id),
+            on_loan_quantity=loan_quantities.get(item.id, 0),
+            with_container=_with_container(db, auth.household.id, item, loan_quantities),
         )
     )
 
@@ -352,6 +370,7 @@ def get_item(
             location_path=path,
             storage=storage_items.storage_out(db, auth.household.id, item.id),
             on_loan_quantity=loan_quantities.get(item.id, 0),
+            with_container=_with_container(db, auth.household.id, item, loan_quantities),
         )
     )
 
@@ -389,6 +408,7 @@ def update_item(
             location_path=path,
             storage=storage_items.storage_out(db, auth.household.id, item.id),
             on_loan_quantity=loan_quantities.get(item.id, 0),
+            with_container=_with_container(db, auth.household.id, item, loan_quantities),
         )
     )
 
