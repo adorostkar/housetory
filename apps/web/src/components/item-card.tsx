@@ -11,12 +11,14 @@ import { holdRecentItemsSnapshot } from "@/lib/recent-items";
 import type { ItemListEntry } from "@/lib/types";
 import {
   availableUnits,
+  carriedUnits,
   cn,
   CONDITION_LABELS,
   formatCurrency,
   formatDate,
   itemContainer,
   takeOutLabel,
+  withContainerLabel,
 } from "@/lib/utils";
 
 /** An item is being opened from a list: the list keeps its place and its order. */
@@ -342,7 +344,7 @@ export function ItemRow({
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
             {onLoan > 0 && (
               <Badge variant="brass">
-                {onLoan} on loan · {availableUnits(item)} at home
+                {onLoan} on loan · {availableUnits(item) - carriedUnits(item)} at home
               </Badge>
             )}
             {item.is_archived && (
@@ -404,14 +406,20 @@ export function ItemRow({
 }
 
 function TakenOutLabels({ item }: { item: ItemListEntry }) {
-  if (!item.take_outs?.length) return null;
+  const mark = item.with_container;
+  if (!item.take_outs?.length && !mark) return null;
   return (
     <p className="mt-1 text-xs font-medium text-brass [overflow-wrap:anywhere]">
-      {item.take_outs.map((entry) => (
+      {item.take_outs?.map((entry) => (
         <span key={entry.id} className="block">
           {takeOutLabel(entry, item.quantity)}{entry.whereabouts && ` · ${entry.whereabouts}`}
         </span>
       ))}
+      {mark && (
+        <span className="block">
+          {withContainerLabel(mark, item.quantity)}{mark.whereabouts && ` · ${mark.whereabouts}`}
+        </span>
+      )}
     </p>
   );
 }

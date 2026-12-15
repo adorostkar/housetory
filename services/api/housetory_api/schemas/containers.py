@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 from ..domain import ContainerType
 from ..schemas.common import Description, ItemReference, Name, ORMModel, trimmed
 from ..schemas.documents import DocumentBrief
-from ..schemas.items import ItemSummary, LocationBrief, RoomBrief
+from ..schemas.items import ItemSummary, LocationBrief, RoomBrief, TakeOutContentsOut
 from ..schemas.properties import PropertyBrief
 
 
@@ -129,6 +129,7 @@ class ContainerDetail(ContainerOut):
     documents: list[DocumentBrief] = Field(default_factory=list)
     summary: ContainerSummaryOut
     owner_item_detail: ItemSummary | None = None
+    take_out_contents: TakeOutContentsOut | None = None
 
 
 class ContainerList(BaseModel):

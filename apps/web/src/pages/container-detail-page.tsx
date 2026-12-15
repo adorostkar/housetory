@@ -42,6 +42,7 @@ import { EntityPhotoManager } from "@/components/entity-photo-manager";
 import { ErrorState } from "@/components/error-state";
 import { EvidenceExportDialog } from "@/components/evidence-export-dialog";
 import { ItemCard, ItemRow } from "@/components/item-card";
+import { ItemTakeOutControls } from "@/components/item-take-out";
 import { PageHeader } from "@/components/page-header";
 import { PlaceChipRow, PlaceLinkChip, PlaceListTools } from "@/components/place-chips";
 import {
@@ -92,6 +93,7 @@ import { itemOrigin, useRestoreListScroll } from "@/lib/navigation";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type { Container, ContainerType } from "@/lib/types";
 import {
+  availableUnits,
   CONTAINER_TYPE_LABELS,
   formatDate,
   formatRelativeDate,
@@ -650,6 +652,15 @@ export function ContainerDetailPage() {
               </Badge>
             )}
           </p>
+        )}
+        {detail.owner_item_detail && (
+          <ItemTakeOutControls
+            key={detail.owner_item_detail.id}
+            item={detail.owner_item_detail}
+            available={availableUnits(detail.owner_item_detail)}
+            canWrite={canWrite}
+            contents={detail.take_out_contents}
+          />
         )}
         {hasPhotos && photoManager}
         {!stocktakeActive && <StocktakeEntry containerId={detail.id} />}

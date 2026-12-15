@@ -9,6 +9,8 @@ import type {
   LocationBrief,
   LocationKind,
   Room,
+  TakeOutContents,
+  WithContainer,
 } from "@/lib/types";
 
 export function cn(...inputs: ClassValue[]): string {
@@ -25,6 +27,33 @@ export function availableUnits(item: ItemListEntry, onLoan = item.on_loan_quanti
 
 export function takeOutLabel(entry: ItemTakeOut, owned: number) {
   return `${owned > 1 ? `${entry.quantity} taken` : "Taken"} out by ${entry.actor_name}`;
+}
+
+/** Units that are inside a taken-out container, such as a toolbox. */
+export function carriedUnits(item: ItemListEntry) {
+  return item.with_container?.quantity ?? 0;
+}
+
+export function withContainerLabel(mark: WithContainer, owned: number) {
+  return `${owned > 1 ? `${mark.quantity} with` : "With"} ${mark.name}, taken out by ${mark.actor_name}`;
+}
+
+/** What happens to the things inside when their container is taken out. */
+export function takeOutContentsText(contents: TakeOutContents, takenOut: boolean) {
+  const { going, away } = contents;
+  const parts: string[] = [];
+  if (going > 0) {
+    const verb = takenOut ? (going === 1 ? "is" : "are") : going === 1 ? "goes" : "go";
+    parts.push(`${pluralize(going, "item")} inside ${verb} with it.`);
+  }
+  if (away > 0) {
+    parts.push(
+      takenOut
+        ? `${away} more ${away === 1 ? "is" : "are"} away on ${away === 1 ? "its" : "their"} own.`
+        : `${away} more ${away === 1 ? "is" : "are"} already away and ${away === 1 ? "stays as it is" : "stay as they are"}.`,
+    );
+  }
+  return parts.join(" ");
 }
 
 export function formatCurrency(

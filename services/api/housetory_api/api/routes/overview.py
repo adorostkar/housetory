@@ -10,6 +10,7 @@ from ...schemas.overview import CurrencyTotal, OverviewOut
 from ...services import lending
 from ...services.ownership import financial_overview
 from ...services.serializers import item_summary, item_summary_load_options
+from ...services.take_outs import with_container_map
 from ...services.warranty_dashboard import load_dashboard
 from ..deps import AuthContext, require_auth
 
@@ -77,6 +78,7 @@ def overview(
     loan_quantities = lending.loan_quantities_for_items(
         db, household_id, [item.id for item in recent_items]
     )
+    carried = with_container_map(db, household_id, recent_items, on_loan=loan_quantities)
     outstanding_count, overdue_count, on_loan_quantity = db.execute(
         select(
             func.count(Loan.id),
@@ -117,6 +119,7 @@ def overview(
                 item,
                 household_reminder_days=auth.household.warranty_reminder_days,
                 on_loan_quantity=loan_quantities.get(item.id, 0),
+                with_container=carried.get(item.id),
             )
             for item in recent_items
         ],

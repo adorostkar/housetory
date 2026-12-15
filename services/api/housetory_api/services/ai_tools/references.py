@@ -12,7 +12,7 @@ from ...models import (
 )
 from ...schemas.ai import AssistantReference
 from ...schemas.borrowed import BorrowedOut
-from ...schemas.items import ItemSummary
+from ...schemas.items import ItemSummary, WithContainerOut
 from ...services.serializers import (
     item_summary,
 )
@@ -23,6 +23,7 @@ from ..containers import (
     room_ancestors,
 )
 from ..lending import loan_quantities_for_items
+from ..take_outs import with_container_map
 
 
 @dataclass
@@ -48,12 +49,14 @@ def _summaries_with_paths(
 ) -> list[ItemSummary]:
     paths = location_path_map(db, household_id)
     loan_quantities = loan_quantities_for_items(db, household_id, [item.id for item in items])
+    carried = with_container_map(db, household_id, items, on_loan=loan_quantities)
     summaries = []
     for item in items:
         summary = item_summary(
             item,
             household_reminder_days=household_reminder_days,
             on_loan_quantity=loan_quantities.get(item.id, 0),
+            with_container=carried.get(item.id),
         )
         if item.storage_location_id:
             summary = summary.model_copy(
@@ -213,14 +216,22 @@ def _whereabouts_summary(
     at_home: int,
     home: str | None,
     open_loans: list[Any],
+    with_container: WithContainerOut | None = None,
 ) -> str:
     display = _item_display_name(item)
-    if item.take_outs:
-        taken = "; ".join(
+    if item.take_outs or with_container:
+        away = [
             f"{entry.quantity} taken out by {entry.actor_name}"
             + (f" ({entry.whereabouts})" if entry.whereabouts else "")
             for entry in item.take_outs
-        )
+        ]
+        if with_container:
+            away.append(
+                f"{with_container.quantity} with {with_container.name}, "
+                f"taken out by {with_container.actor_name}"
+                + (f" ({with_container.whereabouts})" if with_container.whereabouts else "")
+            )
+        taken = "; ".join(away)
         loaned = f" {on_loan} on loan: {_borrower_breakdown(open_loans)}." if on_loan else ""
         usual = f" Usual place: {home}." if home else ""
         return f"{display}: {taken}. {at_home} still in the usual place.{usual}{loaned}"

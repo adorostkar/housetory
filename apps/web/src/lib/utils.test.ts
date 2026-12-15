@@ -13,6 +13,8 @@ import {
   pluralize,
   roomDescendantsWithDepth,
   roomPath,
+  takeOutContentsText,
+  withContainerLabel,
 } from "@/lib/utils";
 
 function room(id: string, name: string, parentId: string | null = null): Room {
@@ -129,5 +131,34 @@ describe("formatting helpers", () => {
     expect(greetingForHour(9)).toBe("Good morning");
     expect(greetingForHour(14)).toBe("Good afternoon");
     expect(greetingForHour(20)).toBe("Good evening");
+  });
+});
+
+describe("take-out labels for a container and its contents", () => {
+  const mark = {
+    item_id: "toolbox",
+    location_id: "box",
+    name: "Toolbox",
+    quantity: 1,
+    actor_name: "Ali",
+    whereabouts: null,
+  };
+
+  it("names the container and who took it out", () => {
+    expect(withContainerLabel(mark, 1)).toBe("With Toolbox, taken out by Ali");
+    expect(withContainerLabel(mark, 3)).toBe("1 with Toolbox, taken out by Ali");
+  });
+
+  it("counts what goes along and what is already away", () => {
+    expect(takeOutContentsText({ going: 5, away: 2 }, false)).toBe(
+      "5 items inside go with it. 2 more are already away and stay as they are.",
+    );
+    expect(takeOutContentsText({ going: 1, away: 1 }, false)).toBe(
+      "1 item inside goes with it. 1 more is already away and stays as it is.",
+    );
+    expect(takeOutContentsText({ going: 5, away: 2 }, true)).toBe(
+      "5 items inside are with it. 2 more are away on their own.",
+    );
+    expect(takeOutContentsText({ going: 0, away: 0 }, false)).toBe("");
   });
 });

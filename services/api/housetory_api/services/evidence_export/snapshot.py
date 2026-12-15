@@ -38,6 +38,7 @@ from .. import current_value as current_value_service
 from .. import lending
 from ..purchase_info import effective_purchase_info_status, missing_purchase_info_fields
 from ..serializers import item_load_options, last_verified_out
+from ..take_outs import carried_quantities
 from ..warranties import effective_reminder_days, warranty_status
 
 FORMAT_VERSION = "inventory-evidence-v2"
@@ -414,6 +415,7 @@ def build_snapshot(
     location_by_id = {location.id: location for location in locations}
     selected_ids = {item.id for item in items}
     loan_quantities = lending.loan_quantities_for_items(db, household.id, list(selected_ids))
+    carried = carried_quantities(db, household.id, items, on_loan=loan_quantities)
     receipt_ids: set[uuid.UUID] = set()
     warranty_ids: set[uuid.UUID] = set()
     purchase_selected_items: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
@@ -570,7 +572,7 @@ def build_snapshot(
         if not full_path:
             full_path = "No location recorded"
         on_loan = min(item.quantity, max(0, loan_quantities.get(item.id, 0)))
-        at_home = item.available_quantity(on_loan)
+        at_home = item.available_quantity(on_loan) - carried.get(item.id, 0)
         purchase = item.purchase
         allocation_rows = (
             [
@@ -634,7 +636,7 @@ def build_snapshot(
             "quantity": item.quantity,
             "on_loan_quantity": on_loan,
             "at_home_quantity": at_home,
-            "taken_out_quantity": item.taken_out_quantity,
+            "taken_out_quantity": item.taken_out_quantity + carried.get(item.id, 0),
             "condition": CONDITION_LABELS.get(item.condition, item.condition),
             "category": item.category.name if item.category else None,
             "tags": sorted(tag.name for tag in item.tags),

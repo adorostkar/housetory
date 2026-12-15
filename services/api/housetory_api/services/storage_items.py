@@ -39,6 +39,7 @@ from .containers import (
     tombstone_location,
 )
 from .hierarchy import descendant_ids
+from .take_outs import contents_going_with
 
 ACTIVE_BORROWED_STATUSES = (
     LoanStatus.OUTSTANDING.value,
@@ -122,6 +123,9 @@ def storage_out(
         direct_total_quantity=live.direct_total_quantity if live is not None else 0,
         empty=not items,
         categories=categories,
+        take_out_contents=(
+            contents_going_with(db, household_id, location.id, items) if active else None
+        ),
         qr_url=qr_endpoint,
         qr_payload=payload,
         qr_warning=warning,
