@@ -192,6 +192,7 @@ export function StocktakeObservationDialog({
               <span>At home {atHome}</span>
               <span className="text-muted-foreground">·</span>
               <span className="text-brass">On loan {onLoan}</span>
+              {owned - atHome - onLoan > 0 && <span>Taken out {owned - atHome - onLoan}</span>}
               {onLoan > 0 && <Badge variant="brass">Loans excluded</Badge>}
             </div>
             <p className="mt-1.5 flex items-start gap-1.5 text-2xs leading-relaxed text-muted-foreground">

@@ -44,7 +44,7 @@ export function ItemLoanStatus({
   if (onLoanQuantity <= 0) return null;
 
   const borrowers = [...new Set(activeLoans.map((loan) => loan.borrower_name))];
-  const fullyLoaned = atHomeQuantity <= 0;
+  const fullyLoaned = onLoanQuantity === ownedQuantity;
   const singleLoan = activeLoans.length === 1 ? activeLoans[0] : undefined;
   const singleBorrower = borrowers.length === 1;
   const heading =

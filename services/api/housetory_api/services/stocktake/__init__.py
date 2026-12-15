@@ -233,7 +233,7 @@ def session_detail(
     for snapshot in snapshots:
         item = current_items.get(snapshot.item_id) if snapshot.item_id else None
         on_loan = loan_quantities.get(item.id, 0) if item else 0
-        at_home = max(0, item.quantity - on_loan) if item else 0
+        at_home = item.available_quantity(on_loan) if item else 0
         photo = None
         if item is not None:
             photos = sorted(item.photos, key=lambda entry: (entry.sort_order, entry.created_at))

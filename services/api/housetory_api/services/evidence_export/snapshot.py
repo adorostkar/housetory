@@ -570,7 +570,7 @@ def build_snapshot(
         if not full_path:
             full_path = "No location recorded"
         on_loan = min(item.quantity, max(0, loan_quantities.get(item.id, 0)))
-        at_home = max(0, item.quantity - on_loan)
+        at_home = item.available_quantity(on_loan)
         purchase = item.purchase
         allocation_rows = (
             [
@@ -634,6 +634,7 @@ def build_snapshot(
             "quantity": item.quantity,
             "on_loan_quantity": on_loan,
             "at_home_quantity": at_home,
+            "taken_out_quantity": item.taken_out_quantity,
             "condition": CONDITION_LABELS.get(item.condition, item.condition),
             "category": item.category.name if item.category else None,
             "tags": sorted(tag.name for tag in item.tags),

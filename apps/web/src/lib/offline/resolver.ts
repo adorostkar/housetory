@@ -13,7 +13,7 @@ import type {
   Room,
   StorageLocation,
 } from "@/lib/types";
-import { localDateISO } from "@/lib/utils";
+import { availableUnits, localDateISO } from "@/lib/utils";
 
 /*
  * Answers the app's normal read requests from the copy kept on the device.
@@ -277,7 +277,7 @@ function itemLoans(copy: OfflineCopy, itemId: string, today: string): ItemLoanSu
     item_name: item.name,
     owned_quantity: item.quantity,
     on_loan_quantity: onLoan,
-    available_quantity: Math.max(0, item.quantity - onLoan),
+    available_quantity: availableUnits(item, onLoan),
     outstanding_loan_count: loans.length,
     overdue_count: loans.filter((loan) => loan.overdue).length,
     loans,

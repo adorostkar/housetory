@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, getApiErrorMessage } from "@/lib/api";
 import { useCanWrite } from "@/lib/queries";
 import type { BorrowedDetail, BorrowedRecord, ItemListEntry, LoanDetail } from "@/lib/types";
-import { cn, formatDate, localDateISO } from "@/lib/utils";
+import { availableUnits, cn, formatDate, localDateISO } from "@/lib/utils";
 import {
   KeepingPlaceFields,
   invalidateBorrowed,
@@ -96,7 +96,7 @@ export function NewLoanDialog({
         ? {
             id: item.id,
             name: item.name,
-            available: Math.max(0, item.quantity - (item.on_loan_quantity ?? 0)),
+            available: availableUnits(item),
           }
         : null,
     [item],

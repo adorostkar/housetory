@@ -39,6 +39,7 @@ import { ItemDispositionDialog } from "@/components/item-disposition-dialog";
 import { ItemDocumentsAndManuals } from "@/components/item-documents-manuals";
 import { ItemLoanStatus } from "@/components/item-loan-status";
 import { ItemStorageSection } from "@/components/item-storage-section";
+import { ItemTakeOutControls } from "@/components/item-take-out";
 import { LendLoanDialog, ReturnLoanDialog } from "@/components/loan-dialogs";
 import {
   ItemDetailTabList,
@@ -80,11 +81,13 @@ import { appendOrigin, itemOrigin, readOrigin } from "@/lib/navigation";
 import { recordItemOpened } from "@/lib/recent-items";
 import {
   CONDITION_LABELS,
+  availableUnits,
   formatCurrency,
   formatDate,
   formatRelativeDate,
   locationLabel,
   roomPath,
+  takenOutUnits,
 } from "@/lib/utils";
 import { Fragment, useEffect, useId, useState } from "react";
 import { InfoRow, ItemPageClose, LoanQuantity } from "@/pages/item-detail-parts";
@@ -218,7 +221,8 @@ export function ItemDetailPage({
   const item = itemQuery.data.item;
   const loanSummary = loansQuery.data;
   const onLoan = loanSummary?.on_loan_quantity ?? item.on_loan_quantity ?? 0;
-  const available = loanSummary?.available_quantity ?? Math.max(item.quantity - onLoan, 0);
+  const available = availableUnits(item, onLoan);
+  const takenOut = takenOutUnits(item);
   const warrantyStatus = item.warranty?.status ?? "unknown";
   const locationTrail = item.location_path;
   // One home needs no name in front of the room.
@@ -314,6 +318,7 @@ export function ItemDetailPage({
                   disabled={
                     archive.isPending ||
                     onLoan > 0 ||
+                    takenOut > 0 ||
                     Boolean(item.storage?.active)
                   }
                   onSelect={() => {
@@ -338,11 +343,16 @@ export function ItemDetailPage({
                     deleting this item.
                   </p>
                 )}
+                {takenOut > 0 && (
+                  <p className="px-2 py-1 text-2xs leading-relaxed text-muted-foreground">
+                    Put back taken-out units before archiving or deleting this item.
+                  </p>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   destructive
                   className="min-h-11"
-                  disabled={onLoan > 0 || Boolean(item.storage?.active)}
+                  disabled={onLoan > 0 || takenOut > 0 || Boolean(item.storage?.active)}
                   onSelect={() => setDeleteOpen(true)}
                 >
                   <Trash2 />
@@ -392,7 +402,9 @@ export function ItemDetailPage({
               className="mt-0.5 size-4 shrink-0 text-muted-foreground coarse:mt-3.5"
               aria-hidden="true"
             />
-            <span className="sr-only">Place:</span>
+            <span className={takenOut > 0 ? "text-muted-foreground coarse:my-3" : "sr-only"}>
+              {takenOut > 0 ? "Usual place:" : "Place:"}
+            </span>
             <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
               {showProperty && item.property && (
                 <>
@@ -473,6 +485,7 @@ export function ItemDetailPage({
             </div>
           )}
         </div>
+        <ItemTakeOutControls key={item.id} item={item} available={available} canWrite={canWrite} />
         {onLoan > 0 && (
           <div className="py-2">
             {loanSummary ? (
@@ -566,13 +579,14 @@ export function ItemDetailPage({
                   </InfoRow>
                 )}
                 <InfoRow icon={Wallet} label="Quantity">
-                  {onLoan > 0 ? (
+                  {onLoan > 0 || takenOut > 0 ? (
                     <span>
                       Owned {item.quantity} ·{" "}
                       <span className="text-accent-foreground">
-                        at home {available}
+                        {takenOut > 0 ? "in place" : "at home"} {available}
                       </span>{" "}
-                      · <span className="text-brass">on loan {onLoan}</span>
+                      {onLoan > 0 && <>· <span className="text-brass">on loan {onLoan}</span></>}
+                      {takenOut > 0 && ` · taken out ${takenOut}`}
                     </span>
                   ) : (
                     <span>{item.quantity}</span>
@@ -1048,7 +1062,7 @@ export function ItemDetailPage({
                   </>
                 ) : (
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    {item.storage?.active
+                    {takenOut > 0 ? "No open loans. Taken-out units are still owned, not lent." : item.storage?.active
                       ? "This owned item is at home. Its contents keep separate loan records; open or view an item to see its own current lending truth."
                       : "Everything is at home. Lending records a borrower without moving this item out of its room or container."}
                   </p>

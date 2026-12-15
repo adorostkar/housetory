@@ -293,6 +293,13 @@ def _pdf_item_flowables(
                 styles["small"],
             )
         )
+    if item.get("taken_out_quantity"):
+        lines.append(
+            _paragraph(
+                f"{item['taken_out_quantity']} taken out. Still owned; not lent.",
+                styles["small"],
+            )
+        )
     purchase_text = f"Purchase information: {item.get('purchase_info_status') or 'unknown'}."
     purchase = item.get("purchase")
     if purchase:

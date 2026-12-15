@@ -390,6 +390,17 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     current_value_estimate_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     purchase_info_status: Mapped[str | None] = mapped_column(String(20))
 
+    take_outs: Mapped[list["ItemTakeOut"]] = relationship(
+        cascade="all, delete-orphan", order_by="ItemTakeOut.created_at"
+    )
+
+    @property
+    def taken_out_quantity(self) -> int:
+        return sum(entry.quantity for entry in self.take_outs)
+
+    def available_quantity(self, on_loan: int) -> int:
+        return max(0, self.quantity - on_loan - self.taken_out_quantity)
+
     household: Mapped["Household"] = relationship(back_populates="items")
     room: Mapped[Room | None] = relationship(back_populates="items")
     storage_location: Mapped[StorageLocation | None] = relationship(
@@ -421,6 +432,22 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     last_verification: Mapped["StocktakeItemState | None"] = relationship(
         back_populates="item", cascade="all, delete-orphan", uselist=False
     )
+
+
+class ItemTakeOut(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "item_take_outs"
+    __table_args__ = (CheckConstraint("quantity > 0", name="quantity_positive"),)
+
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("items.id", ondelete="CASCADE"), index=True
+    )
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    actor_name: Mapped[str] = mapped_column(String(120))
+    quantity: Mapped[int] = mapped_column(Integer)
+    whereabouts: Mapped[str | None] = mapped_column(String(160))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class ItemValuationPreview(UUIDPrimaryKeyMixin, Base):

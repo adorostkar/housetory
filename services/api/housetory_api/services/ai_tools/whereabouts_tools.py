@@ -540,6 +540,14 @@ def tool_locate_item(
                 "owned_quantity": owned,
                 "on_loan_quantity": on_loan,
                 "at_home_quantity": at_home,
+                "take_outs": [
+                    {
+                        "quantity": entry.quantity,
+                        "actor_name": entry.actor_name,
+                        "whereabouts": entry.whereabouts,
+                    }
+                    for entry in item.take_outs
+                ],
                 "home_path": home,
                 "loans": loan_facts,
             },

@@ -274,6 +274,23 @@ def test_observations_are_evidence_and_quantity_corrections_respect_loans(owner_
     assert "changed" in stale["last_verified"]["stale_reason"].lower()
 
 
+def test_stocktake_keeps_taken_out_units_when_correcting_shelf_count(owner_client):
+    room = create_room(owner_client, "Storage")
+    item = create_item(owner_client, "Drills", room["id"], quantity=5)
+    create_loan(owner_client, item["id"])
+    url = f"/api/v1/items/{item['id']}"
+    assert owner_client.post(f"{url}/take-outs", json={"quantity": 2}).status_code == 200
+    session_id = start(owner_client, room_ids=[room["id"]]).json()["id"]
+    row = item_row(owner_client, session_id, item["id"])
+    assert row["expected_at_home_quantity"] == row["current"]["at_home_quantity"] == 2
+    response = observe(owner_client, session_id, row, "quantity_discrepancy", counted_quantity=1)
+    assert response.status_code == 201, response.text
+    reviewed = review(owner_client, session_id)
+    assert reviewed["proposals"][0]["proposed_quantity"] == 4
+    assert apply(owner_client, session_id, reviewed).status_code == 200
+    assert owner_client.get(f"{url}/loans").json()["available_quantity"] == 1
+
+
 def test_moved_observation_requires_existing_places_and_applies_after_review(owner_client):
     room_a = create_room(owner_client, "Room A")
     room_b = create_room(owner_client, "Room B")

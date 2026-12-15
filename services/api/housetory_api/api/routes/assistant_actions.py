@@ -370,7 +370,7 @@ def _create_proposal(
         _check_items_scope(db, auth, payload.scope_property_id, [item.id])
         if item.is_archived:
             raise ApiError(409, "item_archived", "Archived items cannot be lent.")
-        available = item.quantity - lending.outstanding_quantity(db, auth.household.id, item.id)
+        available = lending.available_to_lend(db, item)
         if payload.quantity > available:
             raise ApiError(
                 409, "insufficient_available_stock", f"Only {available} unit(s) are available."
@@ -739,7 +739,7 @@ def edit_proposal(
         if item is None or item.is_archived or item.updated_at != proposal.item_updated_at:
             raise ApiError(409, "proposal_stale", "The item changed. Refresh the proposal.")
         _check_items_scope(db, auth, proposal.scope_property_id, [item.id])
-        available = item.quantity - lending.outstanding_quantity(db, auth.household.id, item.id)
+        available = lending.available_to_lend(db, item)
         if available != proposal.snapshots["available_quantity"]:
             raise ApiError(409, "proposal_stale", "Availability changed. Refresh the proposal.")
         if payload.quantity > available:
@@ -1091,7 +1091,7 @@ def apply_proposal(
         db.commit()
         return result
     if proposal.kind == "lend":
-        available = item.quantity - lending.outstanding_quantity(db, auth.household.id, item.id)
+        available = lending.available_to_lend(db, item)
         if available != proposal.snapshots["available_quantity"]:
             raise ApiError(409, "proposal_stale", "Availability changed. Refresh the proposal.")
         loan = lending.create_loan(

@@ -192,6 +192,12 @@ def _answer_fact_lines(result: ToolResult) -> list[str]:
         home = whereabouts.get("home_path")
         if home:
             lines.append(f"Usual home: {home}.")
+        for entry in whereabouts.get("take_outs") or []:
+            lines.append(
+                f"{entry['quantity']} taken out by {entry['actor_name']}"
+                + (f": {entry['whereabouts']}" if entry.get("whereabouts") else "")
+                + "."
+            )
         for loan in whereabouts.get("loans") or []:
             lines.append(
                 f"Open loan: {loan.get('borrower_name') or 'unnamed borrower'} has "

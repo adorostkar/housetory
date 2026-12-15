@@ -33,6 +33,32 @@ async function createItem(
   return (await response.json()) as { item: { id: string } };
 }
 
+test("take out a toolbox, find it in its usual room, and put it back", async ({ request, page }) => {
+  const room = await createRoom(request, `Storage ${Date.now()}`);
+  const { item } = await createItem(request, "Toolbox", room.id, null, 1);
+  const owner = (await (await request.get("/api/v1/auth/session")).json()).user.name;
+  const place = page.getByRole("region", { name: "Place and availability" });
+  await page.goto(`/items/${item.id}`);
+  await page.getByRole("button", { name: "Take out", exact: true }).click();
+  await expect(place.getByText(`Taken out by ${owner}`, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lend", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add whereabouts" }).click();
+  await page.getByRole("textbox", { name: "Whereabouts" }).fill("in the garage");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(place.getByText("in the garage", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(place.getByText("in the garage", { exact: true })).toBeVisible();
+  await page.getByTestId("item-location-row").getByRole("link", { name: room.name }).click();
+  const row = page.getByRole("link").filter({ hasText: "Toolbox" }).filter({ hasText: "in the garage" });
+  await expect(row).toContainText(`Taken out by ${owner}`);
+  await row.click();
+  await page.getByRole("button", { name: "Put back" }).click();
+  await expect(page.getByRole("button", { name: "Take out", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Lend", exact: true })).toBeVisible();
+  await expect(place.getByText(`Taken out by ${owner}`)).toHaveCount(0);
+});
+
 async function undoFirstMatching(page: Page, text: string) {
   const item = page.locator("li").filter({ hasText: text }).first();
   await expect(item).toBeVisible();

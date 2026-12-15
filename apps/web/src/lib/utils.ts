@@ -4,6 +4,8 @@ import { twMerge } from "tailwind-merge";
 import type {
   ContainerType,
   ItemCondition,
+  ItemListEntry,
+  ItemTakeOut,
   LocationBrief,
   LocationKind,
   Room,
@@ -11,6 +13,18 @@ import type {
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
+}
+
+export function takenOutUnits(item: ItemListEntry) {
+  return item.take_outs?.reduce((sum, entry) => sum + entry.quantity, 0) ?? 0;
+}
+
+export function availableUnits(item: ItemListEntry, onLoan = item.on_loan_quantity ?? 0) {
+  return Math.max(0, item.quantity - onLoan - takenOutUnits(item));
+}
+
+export function takeOutLabel(entry: ItemTakeOut, owned: number) {
+  return `${owned > 1 ? `${entry.quantity} taken` : "Taken"} out by ${entry.actor_name}`;
 }
 
 export function formatCurrency(

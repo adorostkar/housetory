@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
@@ -19,6 +20,7 @@ from ...models import (
     StorageLocation,
     Tag,
 )
+from ...models.inventory import ItemTakeOut
 from ...schemas.imports import ImportSourceBrief
 from ...schemas.items import (
     ItemCreate,
@@ -29,6 +31,8 @@ from ...schemas.items import (
     ItemUpdate,
     PhotoList,
     PhotoOrderRequest,
+    TakeOutCreate,
+    TakeOutWhereabouts,
 )
 from ...services import items as item_service
 from ...services import lending, storage, storage_items
@@ -387,6 +391,69 @@ def update_item(
             on_loan_quantity=loan_quantities.get(item.id, 0),
         )
     )
+
+
+@router.post("/items/{item_id}/take-outs", response_model=ItemDetailResponse)
+def take_out_item(
+    item_id: uuid.UUID,
+    payload: TakeOutCreate,
+    auth: AuthContext = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ItemDetailResponse:
+    item = lending.lock_item(db, auth.household.id, item_id)
+    if item.is_archived:
+        raise ApiError(409, "item_archived", "Restore the item before taking it out.")
+    available = lending.available_to_lend(db, item)
+    if payload.quantity > available:
+        raise ApiError(
+            409, "insufficient_available_stock", f"Only {available} unit(s) are available."
+        )
+    item.take_outs.append(
+        ItemTakeOut(
+            actor_user_id=auth.user.id,
+            actor_name=auth.user.name,
+            quantity=payload.quantity,
+            whereabouts=payload.whereabouts or None,
+        )
+    )
+    item.updated_at = datetime.now(UTC)
+    db.commit()
+    return _detail_response(db, auth.household.id, _get_item(db, auth.household.id, item_id))
+
+
+def _take_out_entry(item: Item, entry_id: uuid.UUID) -> ItemTakeOut:
+    for entry in item.take_outs:
+        if entry.id == entry_id:
+            return entry
+    raise ApiError(404, "take_out_not_found", "This take-out record no longer exists.")
+
+
+@router.patch("/items/{item_id}/take-outs/{entry_id}", response_model=ItemDetailResponse)
+def set_whereabouts(
+    item_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    payload: TakeOutWhereabouts,
+    auth: AuthContext = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ItemDetailResponse:
+    item = lending.lock_item(db, auth.household.id, item_id)
+    _take_out_entry(item, entry_id).whereabouts = payload.whereabouts or None
+    db.commit()
+    return _detail_response(db, auth.household.id, _get_item(db, auth.household.id, item_id))
+
+
+@router.delete("/items/{item_id}/take-outs/{entry_id}", response_model=ItemDetailResponse)
+def put_back_item(
+    item_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    auth: AuthContext = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ItemDetailResponse:
+    item = lending.lock_item(db, auth.household.id, item_id)
+    item.take_outs.remove(_take_out_entry(item, entry_id))
+    item.updated_at = datetime.now(UTC)
+    db.commit()
+    return _detail_response(db, auth.household.id, _get_item(db, auth.household.id, item_id))
 
 
 @router.delete("/items/{item_id}", status_code=204)
