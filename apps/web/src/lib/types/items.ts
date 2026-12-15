@@ -159,6 +159,13 @@ export type ItemDisposition =
   | "consumed"
   | "other";
 
+export interface ItemTakeOut {
+  id: UUID;
+  actor_name: string;
+  quantity: number;
+  whereabouts: string | null;
+}
+
 export interface ItemListEntry {
   id: UUID;
   name: string;
@@ -167,6 +174,7 @@ export interface ItemListEntry {
   model: string | null;
   quantity: number;
   on_loan_quantity?: number;
+  take_outs?: ItemTakeOut[];
   condition: ItemCondition;
   is_archived: boolean;
   disposition?: ItemDisposition | null;

@@ -55,6 +55,7 @@ _settings = get_settings()
 
 def item_load_options() -> list:
     return [
+        selectinload(Item.take_outs),
         joinedload(Item.household),
         joinedload(Item.room).joinedload(Room.property),
         joinedload(Item.storage_location)
@@ -78,6 +79,7 @@ def item_load_options() -> list:
 
 def item_summary_load_options(*, compact_purchase: bool = False) -> list:
     options = [
+        selectinload(Item.take_outs),
         joinedload(Item.household),
         joinedload(Item.room).joinedload(Room.property),
         joinedload(Item.storage_location)
@@ -466,6 +468,7 @@ def _item_summary[Summary: ItemSummaryBase](
         brand=item.brand,
         model=item.model,
         quantity=item.quantity,
+        take_outs=item.take_outs,
         on_loan_quantity=on_loan_quantity,
         condition=item.condition,
         is_archived=item.is_archived,

@@ -159,6 +159,21 @@ class LastVerifiedOut(BaseModel):
     stale_reason: str | None = None
 
 
+class TakeOutWhereabouts(BaseModel):
+    whereabouts: trimmed(0, 160) | None = None
+
+
+class TakeOutCreate(TakeOutWhereabouts):
+    quantity: int = Field(default=1, ge=1, le=1_000_000)
+
+
+class TakeOutOut(ORMModel):
+    id: uuid.UUID
+    actor_name: str
+    quantity: int
+    whereabouts: str | None
+
+
 class ItemSummaryBase(ORMModel):
     id: uuid.UUID
     name: str
@@ -167,6 +182,7 @@ class ItemSummaryBase(ORMModel):
     model: str | None
     quantity: int
     on_loan_quantity: int = 0
+    take_outs: list[TakeOutOut] = Field(default_factory=list)
     condition: str
     is_archived: bool
     disposition: ItemDisposition | None = None

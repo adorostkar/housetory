@@ -129,7 +129,10 @@ def _review_session(
                 )
         proposed_quantity = None
         if observation.status in APPLY_STATUSES:
-            proposed_quantity = max(0, observation.counted_quantity or 0) + on_loan
+            proposed_quantity = (
+                max(0, observation.counted_quantity or 0)
+                + on_loan + (item.taken_out_quantity if item else 0)
+            )
         conflict: str | None = None
         if item is None:
             conflict = "This item was deleted after the observation. It cannot be corrected."
@@ -175,6 +178,8 @@ def _review_session(
         elif quantity_needed:
             action = "set_quantity"
         warnings: list[str] = []
+        if item and item.taken_out_quantity:
+            warnings.append(f"{item.taken_out_quantity} taken-out unit(s) remain owned.")
         if on_loan > 0:
             warnings.append(
                 f"{on_loan} unit(s) are on loan and remain owned; only at-home stock was counted."
@@ -380,6 +385,7 @@ def apply_session(
             .where(Item.household_id == household_id, Item.id.in_(item_ids))
             .order_by(Item.id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         ).all()
     }
     second_review = _review_session(db, household_id, session, payload.observation_ids or None)

@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import func, or_, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..api.errors import ApiError
 from ..domain import ActivityAction, LoanStatus
@@ -33,7 +33,10 @@ from .loan_status import OPEN_STATUSES, status_for
 
 def lock_item(db: Session, household_id: uuid.UUID, item_id: uuid.UUID) -> Item:
     item = db.scalar(
-        select(Item).where(Item.id == item_id, Item.household_id == household_id).with_for_update()
+        select(Item)
+        .where(Item.id == item_id, Item.household_id == household_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if item is None:
         raise ApiError(404, "item_not_found", "Item not found.")
@@ -133,6 +136,10 @@ def loan_overview_for_items(
     return overview
 
 
+def available_to_lend(db: Session, item: Item) -> int:
+    return item.available_quantity(outstanding_quantity(db, item.household_id, item.id))
+
+
 def ensure_quantity_allowed(
     db: Session,
     household_id: uuid.UUID,
@@ -142,6 +149,15 @@ def ensure_quantity_allowed(
     new_archived: bool | None = None,
 ) -> None:
     outstanding = outstanding_quantity(db, household_id, item.id)
+    if item.taken_out_quantity and (
+        new_archived
+        or (new_quantity is not None and new_quantity < outstanding + item.taken_out_quantity)
+    ):
+        raise ApiError(
+            409,
+            "item_taken_out",
+            "Put back the taken-out units first. Taken-out and loaned units are still owned.",
+        )
     if new_quantity is not None and new_quantity < outstanding:
         raise ApiError(
             409,
@@ -158,6 +174,8 @@ def ensure_quantity_allowed(
 
 
 def ensure_item_deletable(db: Session, household_id: uuid.UUID, item: Item) -> None:
+    if item.taken_out_quantity:
+        raise ApiError(409, "item_taken_out", "Put back the taken-out units before deleting.")
     outstanding = outstanding_quantity(db, household_id, item.id)
     if outstanding > 0:
         raise ApiError(
@@ -437,7 +455,7 @@ def item_loan_summary(
         item_name=item.name,
         owned_quantity=item.quantity,
         on_loan_quantity=on_loan,
-        available_quantity=max(0, item.quantity - on_loan),
+        available_quantity=item.available_quantity(on_loan),
         outstanding_loan_count=len(loans),
         overdue_count=overdue_count,
         loans=serialize_loans(db, household_id, loans, on_date=today),
@@ -460,7 +478,7 @@ def loan_options(
     if item is None:
         raise ApiError(404, "item_not_found", "Item not found.")
     on_loan = outstanding_quantity(db, household_id, item.id)
-    available = max(0, item.quantity - on_loan)
+    available = item.available_quantity(on_loan)
     location = storage_items.active_owned_location(db, household_id, item.id)
     if location is None:
         return LoanOptionsOut(
@@ -475,6 +493,7 @@ def loan_options(
     children = list(
         db.scalars(
             select(Item)
+            .options(selectinload(Item.take_outs))
             .where(
                 Item.household_id == household_id,
                 Item.storage_location_id.in_(subtree_ids),
@@ -488,7 +507,7 @@ def loan_options(
     excluded: list[LoanContentsExcludedOut] = []
     for child in children:
         child_on_loan = loan_quantities.get(child.id, 0)
-        child_available = max(0, child.quantity - child_on_loan) if not child.is_archived else 0
+        child_available = child.available_quantity(child_on_loan) if not child.is_archived else 0
         if child.is_archived:
             excluded.append(
                 LoanContentsExcludedOut(
@@ -501,7 +520,7 @@ def loan_options(
             excluded.append(
                 LoanContentsExcludedOut(
                     item_name=child.name,
-                    reason="Already fully on loan.",
+                    reason="Taken out or on loan." if child.take_outs else "Already fully on loan.",
                     quantity=child.quantity,
                 )
             )
@@ -788,6 +807,7 @@ def create_loan(
         children = list(
             db.scalars(
                 select(Item)
+                .options(selectinload(Item.take_outs))
                 .where(
                     Item.household_id == household_id,
                     Item.storage_location_id.in_(subtree_ids),
@@ -795,6 +815,7 @@ def create_loan(
                 )
                 .order_by(Item.id)
                 .with_for_update()
+                .execution_options(populate_existing=True)
             ).all()
         )
         child_quantities = loan_quantities_for_items(
@@ -803,7 +824,7 @@ def create_loan(
         for child in children:
             if child.is_archived:
                 continue
-            child_available = child.quantity - child_quantities.get(child.id, 0)
+            child_available = child.available_quantity(child_quantities.get(child.id, 0))
             if child_available > 0:
                 content_plan.append((child, child_available))
         if not content_plan:
@@ -818,7 +839,7 @@ def create_loan(
     if item.is_archived:
         raise ApiError(409, "item_archived", "Restore the item before lending it.")
     on_loan = outstanding_quantity(db, household_id, item.id)
-    available = item.quantity - on_loan
+    available = item.available_quantity(on_loan)
     if payload.quantity > available:
         raise ApiError(
             409,
@@ -1048,7 +1069,7 @@ def correct_loan(
             "The loan quantity cannot be lower than that.",
         )
     if new_quantity > loan.quantity:
-        available = item.quantity - outstanding_quantity(db, household_id, item.id)
+        available = available_to_lend(db, item)
         if new_quantity - loan.quantity > available:
             raise ApiError(
                 409,

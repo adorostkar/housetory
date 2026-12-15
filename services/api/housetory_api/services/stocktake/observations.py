@@ -170,7 +170,7 @@ def create_observation(
                 raise ApiError(422, "linked_item_not_found", "The linked item does not exist.")
             on_loan = lending.outstanding_quantity(db, household_id, item.id)
             owned = item.quantity
-            at_home = max(0, owned - on_loan)
+            at_home = item.available_quantity(on_loan)
         if payload.room_id is not None or payload.container_id is not None:
             observed_room, observed_location, observed_path = _destination(
                 db, household_id, payload.room_id, payload.container_id
@@ -227,7 +227,7 @@ def create_observation(
                 "stocktake so loaned units are not treated as missing.",
             )
         owned = item.quantity
-        at_home = max(0, owned - on_loan)
+        at_home = item.available_quantity(on_loan)
         if payload.status == StocktakeObservationStatus.PRESENT.value:
             if counted != at_home:
                 raise ApiError(

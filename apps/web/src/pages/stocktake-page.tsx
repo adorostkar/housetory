@@ -111,10 +111,11 @@ function sessionBack(session: StocktakeSession) {
 }
 
 function expectedSummary(row: StocktakeItem) {
+  const takenOut = row.expected_quantity - row.expected_at_home_quantity - row.expected_on_loan_quantity;
   return `${pluralize(row.expected_quantity, "owned unit")} · ${pluralize(
     row.expected_at_home_quantity,
     "at-home unit",
-  )} · ${pluralize(row.expected_on_loan_quantity, "unit")} on loan`;
+  )} · ${pluralize(row.expected_on_loan_quantity, "unit")} on loan${takenOut > 0 ? ` · ${takenOut} taken out` : ""}`;
 }
 
 export function StocktakePage() {

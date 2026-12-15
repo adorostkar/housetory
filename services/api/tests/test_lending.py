@@ -254,6 +254,76 @@ def test_concurrent_lending_and_returns_do_not_oversell(owner_client):
     assert latest["returned_quantity"] == 2
 
 
+def test_toolbox_taken_out_by_member_stays_in_storage(owner_client, anon_client):
+    room = create_room(owner_client, "Storage")
+    box = create_container(owner_client, room["id"], "Equipment")
+    item = create_item(owner_client, "Toolbox", room["id"], box["id"])
+    url = f"/api/v1/items/{item['id']}"
+    member, _ = _add_member(owner_client, email="member@example.com", role="member")
+    response = anon_client.post(f"{url}/take-outs", json={}, headers=_headers(member))
+    assert response.status_code == 200, response.text
+    (entry,) = response.json()["item"]["take_outs"]
+    assert entry == {
+        "id": entry["id"],
+        "actor_name": "Member Person",
+        "quantity": 1,
+        "whereabouts": None,
+    }
+    entry_url = f"{url}/take-outs/{entry['id']}"
+    viewer, _ = _add_member(owner_client, email="viewer@example.com", role="viewer")
+    assert anon_client.delete(entry_url, headers=_headers(viewer)).status_code == 403
+    assert owner_client.patch(entry_url, json={"whereabouts": "x" * 161}).status_code == 422
+    assert owner_client.patch(entry_url, json={"whereabouts": " in the garage "}).status_code == 200
+    (listed,) = owner_client.get(
+        "/api/v1/items",
+        params={
+            "room_id": room["id"],
+            "representation": "summary",
+        },
+    ).json()["items"]
+    assert listed["id"] == item["id"]
+    assert listed["location"]["id"] == box["id"]
+    assert listed["take_outs"] == [{**entry, "whereabouts": "in the garage"}]
+    assert listed["on_loan_quantity"] == 0
+    assert owner_client.get(f"{url}/loans").json()["available_quantity"] == 0
+    assert owner_client.post(f"{url}/take-outs", json={}).status_code == 409
+    assert owner_client.patch(url, json={"is_archived": True}).status_code == 409
+    assert owner_client.delete(url).status_code == 409
+    assert owner_client.delete(entry_url).json()["item"]["take_outs"] == []
+    assert owner_client.get(f"{url}/loans").json()["available_quantity"] == 1
+    assert owner_client.delete(entry_url).status_code == 404
+
+
+def test_taken_out_units_and_open_loans_share_stock(owner_client):
+    room = create_room(owner_client, "Storage")
+    item = create_item(owner_client, "Drill", room["id"], quantity=4)
+    url = f"/api/v1/items/{item['id']}"
+    loan = create_loan(owner_client, item["id"], quantity=2).json()
+    assert owner_client.post(f"{url}/take-outs", json={"quantity": 3}).status_code == 409
+    assert owner_client.post(f"{url}/take-outs", json={"quantity": 2}).status_code == 200
+    assert owner_client.patch(url, json={"quantity": 3}).status_code == 409
+    assert create_loan(owner_client, item["id"]).status_code == 409
+    assert create_return(owner_client, loan["id"]).status_code == 200
+    assert owner_client.post(f"{url}/take-outs", json={}).status_code == 200
+    events = owner_client.get(f"/api/v1/loans/{loan['id']}").json()["history"]
+    returned = next(event for event in events if event["action"] == "loan.returned")
+    assert (
+        owner_client.post(
+            f"/api/v1/history/{returned['id']}/undo",
+            json={
+                "request_id": str(uuid.uuid4()),
+            },
+        ).status_code
+        == 409
+    )
+    summary = owner_client.get(f"{url}/loans").json()
+    assert (
+        summary["owned_quantity"],
+        summary["on_loan_quantity"],
+        summary["available_quantity"],
+    ) == (4, 1, 0)
+
+
 def test_quantity_archive_and_delete_rules_with_open_loans(owner_client):
     room = create_room(owner_client, "Office")
     item = create_item(owner_client, "Projector", room["id"], quantity=4)

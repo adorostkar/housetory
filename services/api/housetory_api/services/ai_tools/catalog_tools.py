@@ -283,12 +283,20 @@ def tool_get_item_details(
     summary = f"{detail.name}: "
     parts = []
     if detail.room:
-        parts.append(f"in {detail.room.name}")
+        parts.append(
+            f"usual room: {detail.room.name}" if item.take_outs else f"in {detail.room.name}"
+        )
     if detail.location:
         parts.append(f"at {detail.location.identifier or detail.location.name}")
     if detail.brand or detail.model:
         parts.append(f"{detail.brand or ''} {detail.model or ''}".strip())
     loan_summary = item_loan_summary(db, household_id, detail.id)
+    if item.take_outs:
+        parts.extend(
+            f"{entry.quantity} taken out by {entry.actor_name}"
+            + (f" ({entry.whereabouts})" if entry.whereabouts else "")
+            for entry in item.take_outs
+        )
     if loan_summary.on_loan_quantity:
         parts.append(
             f"{loan_summary.on_loan_quantity} on loan, {loan_summary.available_quantity} at home"

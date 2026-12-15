@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ...api.errors import ApiError
 from ...config import get_settings
@@ -245,6 +245,7 @@ def _scope_snapshot_rows(
     items = list(
         db.scalars(
             select(Item)
+            .options(selectinload(Item.take_outs))
             .where(
                 Item.household_id == household_id,
                 Item.is_archived.is_(False),
@@ -266,7 +267,7 @@ def _scope_snapshot_rows(
     rows: list[dict[str, Any]] = []
     for item in items:
         on_loan = min(item.quantity, max(0, loan_quantities.get(item.id, 0)))
-        at_home = max(0, item.quantity - on_loan)
+        at_home = item.available_quantity(on_loan)
         room_name = room_names.get(item.room_id) if item.room_id else None
         location = (
             locations_by_id.get(item.storage_location_id) if item.storage_location_id else None

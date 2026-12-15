@@ -10,11 +10,13 @@ import { itemHref, rememberListScroll, type ItemOrigin } from "@/lib/navigation"
 import { holdRecentItemsSnapshot } from "@/lib/recent-items";
 import type { ItemListEntry } from "@/lib/types";
 import {
+  availableUnits,
   cn,
   CONDITION_LABELS,
   formatCurrency,
   formatDate,
   itemContainer,
+  takeOutLabel,
 } from "@/lib/utils";
 
 /** An item is being opened from a list: the list keeps its place and its order. */
@@ -176,6 +178,7 @@ export function ItemCard({
           )}
         </div>
 
+        <TakenOutLabels item={item} />
         <div className="mt-auto pt-4">
           {item.last_verified && (
             <p
@@ -334,11 +337,12 @@ export function ItemRow({
             </Badge>
           )}
         </div>
+        <TakenOutLabels item={item} />
         {(onLoan > 0 || item.is_archived) && (
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
             {onLoan > 0 && (
               <Badge variant="brass">
-                {onLoan} on loan · {Math.max(0, item.quantity - onLoan)} at home
+                {onLoan} on loan · {availableUnits(item)} at home
               </Badge>
             )}
             {item.is_archived && (
@@ -396,5 +400,18 @@ export function ItemRow({
       </label>
       <div className="min-w-0 flex-1">{row}</div>
     </div>
+  );
+}
+
+function TakenOutLabels({ item }: { item: ItemListEntry }) {
+  if (!item.take_outs?.length) return null;
+  return (
+    <p className="mt-1 text-xs font-medium text-brass [overflow-wrap:anywhere]">
+      {item.take_outs.map((entry) => (
+        <span key={entry.id} className="block">
+          {takeOutLabel(entry, item.quantity)}{entry.whereabouts && ` · ${entry.whereabouts}`}
+        </span>
+      ))}
+    </p>
   );
 }

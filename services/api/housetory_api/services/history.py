@@ -775,12 +775,12 @@ def _undo_blocked_reason(
             )
             if item is None:
                 return False, "The item no longer exists.", None
-            new_outstanding = loan.quantity - loan.returned_quantity + loan_return.quantity
-            if new_outstanding > item.quantity:
+            from .lending import available_to_lend
+
+            if loan_return.quantity > available_to_lend(db, item):
                 return (
                     False,
-                    "The item quantity is now too low for this return to be undone. "
-                    "Increase the recorded quantity first.",
+                    "Not enough units are available to undo this return.",
                     None,
                 )
         return True, None, None
@@ -1097,6 +1097,7 @@ def undo_event(
                 select(Item)
                 .where(Item.id == loan.item_id, Item.household_id == household_id)
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
             if item is None:
                 raise ApiError(409, "undo_not_safe", "The item no longer exists.")
@@ -1130,10 +1131,10 @@ def undo_event(
             },
         ):
             raise ApiError(409, "undo_not_safe", "The loan changed after this return.")
-        new_outstanding = loan.quantity - loan.returned_quantity + loan_return.quantity
         if loan.item_id is not None:
-            item = db.get(Item, loan.item_id)
-            if item is None or new_outstanding > item.quantity:
+            from .lending import available_to_lend
+
+            if loan_return.quantity > available_to_lend(db, item):
                 raise ApiError(
                     409,
                     "undo_not_safe",

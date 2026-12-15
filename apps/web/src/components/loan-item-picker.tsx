@@ -8,7 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useItems } from "@/lib/queries";
 import type { ItemListEntry } from "@/lib/types";
-import { itemContainer, locationLabel } from "@/lib/utils";
+import { availableUnits, itemContainer, locationLabel } from "@/lib/utils";
 
 /** Rows shown at once. The list does not scroll on its own; typing narrows it. */
 const VISIBLE_ROWS = 5;
@@ -22,10 +22,6 @@ function placeLabel(item: ItemListEntry) {
     ...(trail.length ? trail : container ? [locationLabel(container)] : []),
   ].filter(Boolean);
   return parts.filter(Boolean).join(" → ") || "No home location recorded";
-}
-
-function availableUnits(item: ItemListEntry) {
-  return Math.max(0, item.quantity - (item.on_loan_quantity ?? 0));
 }
 
 /**

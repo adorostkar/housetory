@@ -61,6 +61,10 @@ Tailscale is optional.
   item cards, search results and assistant answers.
 - Hierarchy-aware browsing: room and place filters include descendants, counts
   aggregate nested items, and room selections are deep-linkable.
+- **Take out** marks an item you are using without moving it or making a loan.
+  It stays listed in its usual place and shows who took it out. You can add a
+  short note, like “in the garage”. For a stack, choose how many to take.
+  **Put back** returns those units. Only units in the usual place can be lent.
 - Items with search across room, place, category, tag and item fields; quantities,
   condition, categories and tags. The item list is ordered by **Recent**
   (the default), **Newest**, **Name** or **Location**. Recent puts the items

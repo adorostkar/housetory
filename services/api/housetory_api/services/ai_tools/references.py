@@ -215,6 +215,15 @@ def _whereabouts_summary(
     open_loans: list[Any],
 ) -> str:
     display = _item_display_name(item)
+    if item.take_outs:
+        taken = "; ".join(
+            f"{entry.quantity} taken out by {entry.actor_name}"
+            + (f" ({entry.whereabouts})" if entry.whereabouts else "")
+            for entry in item.take_outs
+        )
+        loaned = f" {on_loan} on loan: {_borrower_breakdown(open_loans)}." if on_loan else ""
+        usual = f" Usual place: {home}." if home else ""
+        return f"{display}: {taken}. {at_home} still in the usual place.{usual}{loaned}"
     if on_loan <= 0:
         if home:
             return f"Your {display} is recorded at home in {home}. No open loan is recorded."
