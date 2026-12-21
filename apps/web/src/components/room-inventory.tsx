@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import type { BulkSelection } from "@/components/bulk-item-selection";
-import { ItemCard, ItemRow, ItemRowCheckbox, TakenOutLabels, leaveList } from "@/components/item-card";
+import { ItemCard, ItemRow, ItemRowCheckbox, ItemRowThumbnail, TakenOutLabels, leaveList } from "@/components/item-card";
 import { itemLocationPath, useItemPathScope } from "@/components/item-location-path";
 import { LocationIcon, roomIcon } from "@/components/room-card";
 import { Button } from "@/components/ui/button";
@@ -234,18 +234,32 @@ export function InventoryTree({
                 {owner && checkbox && <ItemRowCheckbox item={owner} selection={checkbox} />}
                 <button
                   type="button"
-                  className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-2 text-left text-sm font-medium hover:bg-secondary/60 focus-visible:outline-ring"
+                  className={cn(
+                    "flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-2 text-left text-sm font-medium hover:bg-secondary/60 focus-visible:outline-ring",
+                    owner && "flex-wrap",
+                  )}
                   aria-expanded={open}
                   onClick={() => toggle(key)}
                 >
                   <ChevronRight className={cn("size-4 shrink-0", open && "rotate-90")} />
-                  {location
-                    ? <LocationIcon kind={location.kind} className="size-4 shrink-0 text-muted-foreground" />
-                    : <Icon className="size-4 shrink-0 text-muted-foreground" />}
-                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {owner ? (
+                    <ItemRowThumbnail
+                      item={owner}
+                      decorative
+                      className={view === "grid" ? "size-14 sm:size-20" : "size-12"}
+                    />
+                  ) : location ? (
+                    <LocationIcon kind={location.kind} className="size-4 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <Icon className="size-4 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className={cn("min-w-0 [overflow-wrap:anywhere]", owner && "grow basis-20")}>
                     {name}
                     {location?.identifier && location.identifier !== name && (
                       <span className="ml-2 text-2xs font-normal text-muted-foreground">{location.identifier}</span>
+                    )}
+                    {owner && !owner.primary_photo && owner.representative_image && (
+                      <span className="block text-2xs font-normal text-muted-foreground">{owner.representative_image.label}</span>
                     )}
                     {owner && <TakenOutLabels item={owner} />}
                     {Boolean(owner?.on_loan_quantity) && (

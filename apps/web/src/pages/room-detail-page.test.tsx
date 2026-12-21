@@ -281,7 +281,7 @@ describe("RoomDetailPage", () => {
       } },
       { ...inside, id: "saw", name: "Saw", on_loan_quantity: 1 },
       { ...inside, id: "bit", name: "Bit", take_outs: [{ ...takeOut, actor_name: "Sam" }] },
-      { ...kettle, id: "owner", name: "Toolbox", location: shelf, take_outs: [takeOut] },
+      { ...kettle, id: "owner", name: "Toolbox", location: shelf, take_outs: [takeOut], primary_photo: photo },
       { ...kettle, name: "Toolbox" },
     ];
     renderPage();
@@ -294,7 +294,11 @@ describe("RoomDetailPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Select items" }));
     expect(screen.getAllByRole("checkbox", { name: "Select Toolbox" })).toHaveLength(2);
     await userEvent.click(screen.getByLabelText("Select all visible items"));
-    await userEvent.click(screen.getByRole("button", { name: /Toolbox.*Taken out by Ali/ }));
+    const toolbox = screen.getByRole("button", { name: /Toolbox.*Taken out by Ali/ });
+    const thumbnail = within(toolbox).getByRole("presentation");
+    expect(thumbnail).toHaveAttribute("src", photo.thumbnail_url);
+    await userEvent.click(thumbnail);
+    expect(toolbox.querySelector("img")).toBeVisible();
     expect(screen.getByLabelText("Select Hammer")).not.toBeChecked();
     expect(screen.getByRole("link", { name: /Hammer/ })).toHaveTextContent("With Toolbox, taken out by Ali");
     expect(screen.getByRole("link", { name: /Saw/ })).toHaveTextContent("1 on loan");

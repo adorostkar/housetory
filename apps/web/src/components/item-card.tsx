@@ -279,6 +279,35 @@ export function ItemCard({
   );
 }
 
+export function ItemRowThumbnail({ item, className, decorative }: {
+  item: ItemListEntry;
+  className: string;
+  decorative?: boolean;
+}) {
+  const photo = item.primary_photo;
+  const representative = item.representative_image;
+  const src = photo?.thumbnail_url ?? representative?.thumbnail_url ?? representative?.url;
+  return (
+    <span className={cn("relative shrink-0 overflow-hidden rounded-lg bg-secondary/70", className)}>
+      {src ? (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className={cn(
+            "size-full object-contain p-1",
+            !photo && representative?.source_type === "reference" ? "bg-white" : "bg-secondary/30",
+          )}
+        />
+      ) : (
+        <span className="image-placeholder flex size-full items-center justify-center">
+          <CategoryIcon category={item.category?.name} decorative={decorative} className="size-4 text-foreground/25" />
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function ItemRow({
   item,
   selection,
@@ -296,8 +325,6 @@ export function ItemRow({
   places?: LocationBrief[];
   inTree?: boolean;
 }) {
-  const photo = item.primary_photo;
-  const representative = item.representative_image ?? null;
   const onLoan = item.on_loan_quantity ?? 0;
   const path = itemLocationPath(
     item,
@@ -319,36 +346,7 @@ export function ItemRow({
         selection?.selected && "bg-sage-soft/45 ring-1 ring-sage/35",
       )}
     >
-      <div className={cn(
-        "relative shrink-0 overflow-hidden rounded-lg bg-secondary/70",
-        inTree ? "size-7" : "size-12",
-      )}>
-        {photo ? (
-          <img
-            src={photo.thumbnail_url}
-            alt=""
-            loading="lazy"
-            className="size-full bg-secondary/30 object-contain p-1"
-          />
-        ) : representative?.thumbnail_url || representative?.url ? (
-          <img
-            src={representative.thumbnail_url ?? representative.url ?? ""}
-            alt=""
-            loading="lazy"
-            className={cn(
-              "size-full object-contain p-1",
-              representative.source_type === "reference" ? "bg-white" : "bg-secondary/30",
-            )}
-          />
-        ) : (
-          <div className="image-placeholder flex size-full items-center justify-center">
-            <CategoryIcon
-              category={item.category?.name}
-              className="size-4 text-foreground/25"
-            />
-          </div>
-        )}
-      </div>
+      <ItemRowThumbnail item={item} className={inTree ? "size-7" : "size-12"} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-start gap-2">
           {/* The name may take two lines; a long name is not cut to one. */}

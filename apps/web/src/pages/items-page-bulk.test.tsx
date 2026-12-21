@@ -245,7 +245,17 @@ describe("ItemsPage bulk organisation", () => {
     const garage = { id: "garage", name: "Garage" };
     const [shelf, box] = copy.snapshot.locations.items;
     const tools = testItem("tools", "Toolbox", { room: garage });
-    const inner = testItem("case", "Bit case", { room: garage, location: shelf! });
+    const inner = testItem("case", "Bit case", {
+      room: garage,
+      location: shelf!,
+      representative_image: {
+        id: "case-image", source_type: "reference", label: "Reference image", status: "active",
+        url: "/case.png", thumbnail_url: "/case-thumb.png", width: 600, height: 400,
+        source_name: null, source_url: null, source_page_url: null, license_note: null,
+        retrieved_at: null, exact_model_confirmed: false, model_label: null, provider_label: null,
+        created_at: null,
+      },
+    });
     copy.snapshot.locations.items = [
       { ...shelf!, owner_item: tools },
       { ...box!, owner_item: inner },
@@ -266,8 +276,15 @@ describe("ItemsPage bulk organisation", () => {
       expect(requests.filter((path) => path.startsWith("/items?")).every((path) =>
         path.includes("item_parent=root"))).toBe(true);
       await userEvent.click(toggle);
-      await userEvent.click(await screen.findByRole("button", { name: /Bit case.*Garage/ }));
+      const bitCase = await screen.findByRole("button", { name: /Bit case.*Garage/ });
+      expect(bitCase.querySelector("img")).toHaveAttribute("src", "/case-thumb.png");
+      await userEvent.click(bitCase);
       expect(await screen.findByText("Cordless drill")).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Card view" }));
+      const cardToggle = screen.getByRole("button", { name: /Bit case.*Garage/ });
+      expect(cardToggle.querySelector("img")).toHaveAttribute("src", "/case-thumb.png");
+      expect(cardToggle).toHaveTextContent("Reference image");
+      await userEvent.click(screen.getByRole("button", { name: "Compact list view" }));
       expect(screen.getAllByText("Cordless drill")).toHaveLength(1);
       expect(screen.getByRole("link", { name: "Details for Bit case" })).toHaveAttribute(
         "href", "/items/case?from=%2Fitems&from_label=Items",
