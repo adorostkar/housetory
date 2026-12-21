@@ -356,6 +356,9 @@ export function BulkItemActionBar({
   };
   const keyboardOpen = useSoftwareKeyboardOpen();
   const { anchor, box } = useAnchorBox(items.length > 0);
+  const tooManyToOrganise = items.length > 100;
+  const tooManyForImages = items.length > 50;
+  const tooManyForEvidence = items.length > 500;
   const touchButton = "h-11 px-3 sm:h-9 coarse:!h-11";
   return (
     <>
@@ -375,13 +378,20 @@ export function BulkItemActionBar({
             {`${pluralize(summary.count, "item")} selected · ${pluralize(summary.units, "unit")}${
               summary.onLoan > 0 ? `, ${summary.onLoan} on loan` : ""
             }`}
+            {tooManyForImages && (
+              <span className="block text-2xs text-muted-foreground">
+                {tooManyForEvidence && "Export up to 500 items. "}
+                {tooManyToOrganise && "Organise or review up to 100 items. "}
+                Choose up to 50 for images.
+              </span>
+            )}
           </p>
           {/* On the narrowest phones the buttons take two lines instead of spilling out. */}
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
             <Button
               size="sm"
               className={touchButton}
-              disabled={summary.archived}
+              disabled={summary.archived || tooManyToOrganise}
               onClick={() => setDialog("move")}
             >
               <MoveRight />
@@ -391,7 +401,7 @@ export function BulkItemActionBar({
               size="sm"
               variant="outline"
               className={touchButton}
-              disabled={summary.archived}
+              disabled={summary.archived || tooManyToOrganise}
               onClick={() => setDialog("tags")}
             >
               <Tags />
@@ -407,7 +417,7 @@ export function BulkItemActionBar({
               <DropdownMenuContent align="end" side="top">
                 <DropdownMenuItem
                   className="min-h-11"
-                  disabled={summary.archived}
+                  disabled={summary.archived || tooManyToOrganise}
                   onSelect={() => setDialog("category")}
                 >
                   <FolderTree />
@@ -415,23 +425,26 @@ export function BulkItemActionBar({
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   className="min-h-11"
-                  disabled={summary.archived}
+                  disabled={summary.archived || tooManyForImages}
                   onSelect={() => setDialog("images")}
                 >
                   <ImagePlus />
                   Images
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild className="min-h-11">
-                  <Link
-                    to={`/review?scope_type=items&item_ids=${items
-                      .map((item) => item.id)
-                      .join(",")}`}
-                  >
+                {tooManyToOrganise ? (
+                  <DropdownMenuItem className="min-h-11" disabled>
                     <ClipboardCheck />
                     Review
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem className="min-h-11" onSelect={() => setEvidenceOpen(true)}>
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem asChild className="min-h-11">
+                    <Link to={`/review?scope_type=items&item_ids=${items.map((item) => item.id).join(",")}`}>
+                      <ClipboardCheck />
+                      Review
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem className="min-h-11" disabled={tooManyForEvidence} onSelect={() => setEvidenceOpen(true)}>
                   <Download />
                   Export evidence
                 </DropdownMenuItem>

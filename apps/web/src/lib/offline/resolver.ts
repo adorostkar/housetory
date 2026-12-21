@@ -107,6 +107,7 @@ function itemMatcher(copy: OfflineCopy, term: string): (item: ItemDetail) => boo
   }
   const locationIds = new Set<string>();
   for (const location of locations.items) {
+    if (roomIds.has(location.room_id)) locationIds.add(location.id);
     if (!contains(location.name, needle) && !contains(location.identifier, needle)) continue;
     for (const id of withDescendants(locations.items, location.id)) locationIds.add(id);
   }

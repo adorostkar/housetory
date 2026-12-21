@@ -15,6 +15,8 @@ and action workflow. The same item rows and cards, checkboxes (shown after
   or source clears the selection.
 - Only loaded, non-archived items can be selected. Counts state loaded vs total so
   a place view never silently selects household-wide inventory.
+- Large selections stay intact. The bar shows which actions need fewer items:
+  up to 50 for images, 100 to organise or review, and 500 for evidence export.
 
 ## Origin-aware item navigation
 

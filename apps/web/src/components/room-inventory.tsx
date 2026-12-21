@@ -18,10 +18,7 @@ interface Branch {
   children?: Level;
 }
 
-interface Level {
-  items: ItemListEntry[];
-  branches: Branch[];
-}
+type Level = Array<ItemListEntry | Branch>;
 
 export function useRoomExpansion(roomId: string) {
   const key = `housetory:room-expanded:${roomId}`;
@@ -56,43 +53,55 @@ export function roomInventory(
   expanded: Set<string>,
   flat: boolean,
 ) {
-  if (flat) return { root: { items, branches: [] }, visible: items };
+  if (flat) return { root: items, visible: items };
 
   const levels = new Map<string, Level>();
   const level = (key: string): Level => {
     const existing = levels.get(key);
     if (existing) return existing;
-    const created = { items: [], branches: [] };
+    const created: Level = [];
     levels.set(key, created);
     return created;
   };
   const parentKey = (room: string, location?: string | null) =>
     location ? `place:${location}` : `room:${room}`;
-  const remaining = new Map(items.map((item) => [item.id, item]));
+  const owned = new Map<string, StorageLocation>();
+  for (const place of locations) {
+    if (place.owner_item) owned.set(place.owner_item.id, place);
+  }
+  // Substitute the expandable place at the owning item's position in the sorted list.
+  for (const item of items) {
+    const place = owned.get(item.id);
+    if (place) {
+      level(parentKey(place.room_id, place.parent_id)).push({
+        key: `place:${place.id}`, place, owner: item,
+      });
+      owned.delete(item.id);
+    } else if (item.location) {
+      level(`place:${item.location.id}`).push(item);
+    } else if (item.room) {
+      level(`room:${item.room.id}`).push(item);
+    }
+  }
   for (const room of rooms) {
     if (!room.parent_id) continue;
-    level(`room:${room.parent_id}`).branches.push({ key: `room:${room.id}`, place: room });
+    level(`room:${room.parent_id}`).push({ key: `room:${room.id}`, place: room });
   }
   for (const place of locations) {
-    const owner = place.owner_item ? remaining.get(place.owner_item.id) : undefined;
-    if (owner) remaining.delete(owner.id);
-    level(parentKey(place.room_id, place.parent_id)).branches.push({
-      key: `place:${place.id}`, place, owner,
-    });
-  }
-  // Only items without a linked storage branch still need a row of their own.
-  for (const item of remaining.values()) {
-    if (item.location) level(`place:${item.location.id}`).items.push(item);
-    else if (item.room) level(`room:${item.room.id}`).items.push(item);
+    if (place.owner_item && !owned.has(place.owner_item.id)) continue;
+    level(parentKey(place.room_id, place.parent_id)).push({ key: `place:${place.id}`, place });
   }
 
   const visible: ItemListEntry[] = [];
   const visit = (key: string): Level => {
     const current = level(key);
-    visible.push(...current.items);
-    for (const branch of current.branches) {
-      if (branch.owner) visible.push(branch.owner);
-      if (expanded.has(branch.key)) branch.children = visit(branch.key);
+    for (const entry of current) {
+      if ("place" in entry) {
+        if (entry.owner) visible.push(entry.owner);
+        if (expanded.has(entry.key)) entry.children = visit(entry.key);
+      } else {
+        visible.push(entry);
+      }
     }
     return current;
   };
@@ -100,7 +109,7 @@ export function roomInventory(
 }
 
 export function RoomInventory({
-  root, rooms, locations, origin, view, selection, toggle, search,
+  root, rooms, locations, origin, view, selection, toggle, search, focused,
 }: {
   root: Level;
   rooms: Room[];
@@ -110,6 +119,7 @@ export function RoomInventory({
   selection: BulkSelection;
   toggle: (key: string) => void;
   search: boolean;
+  focused: boolean;
 }) {
   const Item = view === "grid" ? ItemCard : ItemRow;
   function searchPath(item: ItemListEntry) {
@@ -123,33 +133,36 @@ export function RoomInventory({
 
   function renderLevel(level: Level, depth: number) {
     return (
-      <div className={cn("min-w-0 divide-y divide-border/60", depth > 0 && depth <= 5 && "ml-3 border-l border-border pl-1 sm:ml-5 sm:pl-2")}>
-        {!level.items.length && !level.branches.length && (
-          <p className="px-4 py-3 text-xs text-muted-foreground">Nothing here yet.</p>
+      <div className={cn(
+        "min-w-0",
+        view === "grid"
+          ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))] gap-3 py-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]"
+          : "divide-y divide-border/60",
+        depth > 0 && depth <= 5 && "ml-3 border-l border-border pl-1 sm:ml-5 sm:pl-2",
+      )}>
+        {!level.length && (
+          <p className="col-span-full px-4 py-3 text-xs text-muted-foreground">Nothing here yet.</p>
         )}
-        {level.items.length > 0 && (
-          <div className={view === "grid"
-            ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))] gap-3 p-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]"
-            : "divide-y divide-border/60"}
-          >
-            {level.items.map((item) => (
+        {level.map((entry) => {
+          if (!("place" in entry)) {
+            return (
               <Item
-                key={item.id}
-                item={item}
+                key={entry.id}
+                item={entry}
                 origin={origin}
-                selection={selection.itemSelection(item)}
-                pathLabel={search ? searchPath(item) : ""}
+                selection={selection.itemSelection(entry)}
+                pathLabel={search ? searchPath(entry) : undefined}
+                inTree={!search && !focused}
               />
-            ))}
-          </div>
-        )}
-        {level.branches.map(({ key, place, owner, children }) => {
+            );
+          }
+          const { key, place, owner, children } = entry;
           const location = "room_id" in place ? place : null;
           const Icon = roomIcon(place.name);
           const name = owner?.name ?? place.name;
           const checkbox = owner && selection.itemSelection(owner);
           return (
-            <div key={key}>
+            <div key={key} className="col-span-full min-w-0">
               <div className={cn("flex min-w-0 items-center rounded-xl", checkbox?.selected && "bg-sage-soft/45")}>
                 {owner && checkbox && <ItemRowCheckbox item={owner} selection={checkbox} />}
                 <button

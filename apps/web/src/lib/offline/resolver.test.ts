@@ -31,6 +31,7 @@ describe("the item list from the offline copy", () => {
     expect(names("/items?q=sn-42")).toEqual(["Cordless drill"]);
     expect(names("/items?q=power")).toEqual(["Cordless drill"]);
     expect(names("/items?q=kitchen")).toEqual(["Kettle"]);
+    expect(names("/items?room_id=garage&q=garage")).toEqual(["Cordless drill"]);
     expect(names("/items?q=top%20shelf")).toEqual(["Cordless drill"]);
     expect(names("/items?q=box-001")).toEqual(["Cordless drill"]);
     expect(names("/items?q=nothing-like-this")).toEqual([]);

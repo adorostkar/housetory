@@ -305,6 +305,32 @@ describe("RoomDetailPage", () => {
     expect(screen.queryByRole("menuitem", { name: "Delete place" })).not.toBeInTheDocument();
   });
 
+  it("keeps expandable owners in item sort order, not the backing places' order", () => {
+    state.locations = ["Bag", "Case"].map((name) => ({
+      ...shelf, id: `place-${name}`, name, owner_item: { id: name, name },
+    }));
+    state.items = ["Case", "Bottle", "Bag"].map((name) => ({ ...kettle, id: name, name }));
+    renderPage("/rooms/room-1?sort=name_desc");
+    const bottle = screen.getByRole("link", { name: /Bottle/ });
+    expect(isBefore(screen.getByRole("button", { name: "Case" }), bottle)).toBe(true);
+    expect(isBefore(bottle, screen.getByRole("button", { name: "Bag" }))).toBe(true);
+  });
+
+  it("prevents oversized atomic actions without truncating the selected room items", async () => {
+    state.items = Array.from({ length: 101 }, (_, i) => ({ ...kettle, id: String(i) }));
+    renderPage();
+    await userEvent.click(screen.getByRole("button", { name: "Select items" }));
+    await userEvent.click(screen.getByLabelText("Select all visible items"));
+    const bar = within(screen.getByTestId("bulk-action-bar"));
+    expect(bar.getByRole("status")).toHaveTextContent("101 items selected");
+    expect(bar.getByRole("button", { name: "Move" })).toBeDisabled();
+    await userEvent.click(bar.getByRole("button", { name: "More" }));
+    for (const name of ["Category", "Images", "Review"]) {
+      expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
+    }
+    expect(screen.getByRole("menuitem", { name: "Export evidence" })).not.toHaveAttribute("aria-disabled");
+  });
+
   it("searches closed branches, then restores open siblings and nested places on return", async () => {
     const box: StorageLocation = {
       ...shelf, id: "box", name: "Box", kind: "box", is_container: true, room_id: pantry.id,

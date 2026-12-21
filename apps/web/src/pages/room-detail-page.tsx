@@ -587,7 +587,7 @@ function RoomDetail({ roomId }: { roomId: string }) {
               if (locationsQuery.isError) void locationsQuery.refetch();
             }}
           />
-        ) : !root.items.length && !root.branches.length ? (
+        ) : root.length === 0 ? (
           <EmptyState
             title={
               qParam
@@ -626,6 +626,7 @@ function RoomDetail({ roomId }: { roomId: string }) {
               selection={selection}
               toggle={toggle}
               search={Boolean(qParam)}
+              focused={Boolean(selectedLocation)}
             />
             {canWrite && items.length === 0 && (
               <Button className="mt-3" onClick={() => openAddItems(addItemsContext)}>

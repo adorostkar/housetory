@@ -283,12 +283,14 @@ export function ItemRow({
   origin,
   hidePurchaseValue = false,
   pathLabel,
+  inTree = false,
 }: {
   item: ItemListEntry;
   selection?: ItemSelection;
   origin?: ItemOrigin | null;
   hidePurchaseValue?: boolean;
   pathLabel?: string;
+  inTree?: boolean;
 }) {
   const photo = item.primary_photo;
   const representative = item.representative_image ?? null;
@@ -315,7 +317,7 @@ export function ItemRow({
     >
       <div className={cn(
         "relative shrink-0 overflow-hidden rounded-lg bg-secondary/70",
-        pathLabel === "" ? "size-7" : "size-12",
+        inTree ? "size-7" : "size-12",
       )}>
         {photo ? (
           <img
@@ -379,7 +381,7 @@ export function ItemRow({
           )}
           title={pathLabel ?? path.full}
         >
-          {pathLabel !== undefined ? pathLabel : path.short !== path.full ? (
+          {inTree ? <span className="sr-only">{path.full}</span> : pathLabel !== undefined ? pathLabel : path.short !== path.full ? (
             <>
               <span className="sr-only">{path.full}</span>
               <span aria-hidden>{path.short || "No location"}</span>
@@ -390,7 +392,7 @@ export function ItemRow({
           {/* Category and price are extra; they show where the row has room for them. */}
           {extras && (
             <span className="hidden sm:inline">
-              {pathLabel !== "" && " · "}{extras}
+              {!inTree && " · "}{extras}
             </span>
           )}
         </p>
