@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -28,24 +29,18 @@ import { EntityPhotoManager } from "@/components/entity-photo-manager";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { EvidenceExportDialog } from "@/components/evidence-export-dialog";
-import { ItemCard, ItemRow } from "@/components/item-card";
 import { LocationDialog } from "@/components/location-dialog";
 import { PageHeader } from "@/components/page-header";
 import { PageSkeleton } from "@/components/page-layout";
-import {
-  PlaceChipRow,
-  PlaceFilterChip,
-  PlaceLinkChip,
-  PlaceListTools,
-} from "@/components/place-chips";
+import { PlaceListTools } from "@/components/place-chips";
 import {
   PlaceTransferDialog,
   type PlaceTransferSource,
 } from "@/components/place-transfer-dialog";
 import { RoomDialog } from "@/components/room-dialog";
+import { RoomInventory, roomInventory, useRoomExpansion } from "@/components/room-inventory";
 import { RoomPropertyMoveDialog } from "@/components/room-property-move-dialog";
 import { StocktakeEntry } from "@/components/stocktake-entry";
-import { LocationIcon, roomIcon } from "@/components/room-card";
 import { useItemsView } from "@/components/view-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -63,15 +58,15 @@ import { itemOrigin, useRestoreListScroll } from "@/lib/navigation";
 import {
   useCanWrite,
   useInvalidateInventory,
-  useItems,
   useLocations,
   useProperties,
+  useRoomItems,
   useRoomPhotos,
   useRooms,
   useStocktakeScopeSummary,
 } from "@/lib/queries";
 import type { StorageLocation } from "@/lib/types";
-import { flattenLocations, pluralize, roomPath } from "@/lib/utils";
+import { locationLabel, pluralize, roomPath } from "@/lib/utils";
 
 const ROOM_ITEM_SORTS = {
   created_desc: "Newest first",
@@ -81,13 +76,18 @@ const ROOM_ITEM_SORTS = {
 } as const;
 
 export function RoomDetailPage() {
-  const canWrite = useCanWrite();
   const { roomId = "" } = useParams();
+  return <RoomDetail key={roomId} roomId={roomId} />;
+}
+
+function RoomDetail({ roomId }: { roomId: string }) {
+  const canWrite = useCanWrite();
   const navigate = useNavigate();
   const location = useLocation();
   const invalidate = useInvalidateInventory();
   const roomsQuery = useRooms();
-  const locationsQuery = useLocations(roomId);
+  const locationsQuery = useLocations();
+  const { expanded, toggle } = useRoomExpansion(roomId);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedLocationId = searchParams.get("location_id");
   const scope = searchParams.get("scope") === "direct" ? "direct" : "nested";
@@ -98,16 +98,13 @@ export function RoomDetailPage() {
     : "created_desc";
   const [search, setSearch] = useState(qParam);
   const debouncedSearch = useDebouncedValue(search, 300);
-  const itemsQuery = useItems(
-    {
-      q: qParam || undefined,
-      room_id: roomId || undefined,
-      location_id: requestedLocationId ?? undefined,
-      include_descendants: scope === "nested",
-      sort,
-    },
-    24,
-  );
+  const itemsQuery = useRoomItems({
+    q: qParam || undefined,
+    room_id: roomId,
+    location_id: requestedLocationId ?? undefined,
+    include_descendants: scope === "nested",
+    sort,
+  });
 
   const [roomEditTarget, setRoomEditTarget] = useState<"edit" | "child" | null>(null);
   const [locationDialogOpen, setLocationDialogOpen] = useState(false);
@@ -130,23 +127,26 @@ export function RoomDetailPage() {
   const rooms = roomsQuery.data?.items ?? [];
   const room = rooms.find((entry) => entry.id === roomId);
   const childRooms = rooms.filter((entry) => entry.parent_id === roomId);
-  const locations = locationsQuery.data?.items ?? [];
-  const flatLocations = flattenLocations(locations);
+  const allLocations = locationsQuery.data?.items ?? [];
+  const locations = allLocations.filter((entry) => entry.room_id === roomId);
   const path = room ? roomPath(rooms, room.id) : [];
   const parent = path.length > 1 ? path[path.length - 2] : undefined;
   const selectedLocation = locations.find((location) => location.id === requestedLocationId);
   const selectedLocationId = selectedLocation?.id ?? null;
-  const items = itemsQuery.data?.pages.flatMap((page) => page.items) ?? [];
-  const totalItems = itemsQuery.data?.pages[0]?.total ?? 0;
+  const items = itemsQuery.data ?? [];
+  const { root, visible } = roomInventory(
+    roomId, requestedLocationId, rooms, allLocations, items, expanded,
+    Boolean(qParam) || scope === "direct",
+  );
   const filterSignature = JSON.stringify([
     roomId,
-    selectedLocationId,
+    requestedLocationId,
     scope,
     qParam,
     sort,
   ]);
   const selection = useBulkSelection({
-    items,
+    items: locationsQuery.isSuccess ? visible : [],
     enabled: canWrite,
     scopeKey: filterSignature,
     onRequest: true,
@@ -164,7 +164,7 @@ export function RoomDetailPage() {
     ? selectedLocation.identifier ?? selectedLocation.name
     : room?.name ?? "room";
   const origin = itemOrigin(`${location.pathname}${location.search}`, originLabel);
-  useRestoreListScroll(items.length > 0, origin);
+  useRestoreListScroll(locationsQuery.isSuccess && itemsQuery.isSuccess, origin);
   const { openAddItems } = useAddItems();
   // Until the storage places have loaded, the place named in the address is not known
   // here. Add items then takes the room and the place from the address itself.
@@ -351,8 +351,6 @@ export function RoomDetailPage() {
   // Nested or direct only matters when something can be nested here.
   const showScope =
     scope === "direct" || room.total_location_count > 0 || childRooms.length > 0;
-  const locationLabel = (entry: StorageLocation) =>
-    entry.identifier ? `${entry.identifier} · ${entry.name}` : entry.name;
   const openLocationDialog = (parentId?: string) => {
     setEditingLocation(undefined);
     setLocationParentId(parentId);
@@ -466,39 +464,6 @@ export function RoomDetailPage() {
 
       {!hasPhotos && photoAddOpen && <div className="mb-3">{photoManager}</div>}
 
-      {(flatLocations.length > 0 || childRooms.length > 0) && (
-        <PlaceChipRow label="Places in this room" className="mb-2">
-          <PlaceFilterChip
-            name="All"
-            count={room.total_item_count}
-            active={selectedLocationId === null}
-            onClick={() => selectLocation(null)}
-          />
-          {flatLocations.map(({ location: entry }) => (
-            <PlaceFilterChip
-              key={entry.id}
-              name={locationLabel(entry)}
-              count={entry.total_item_count}
-              icon={<LocationIcon kind={entry.kind} className="size-3.5 shrink-0 opacity-70" />}
-              active={selectedLocationId === entry.id}
-              onClick={() => selectLocation(selectedLocationId === entry.id ? null : entry.id)}
-            />
-          ))}
-          {childRooms.map((child) => {
-            const Icon = roomIcon(child.name);
-            return (
-              <PlaceLinkChip
-                key={child.id}
-                to={`/rooms/${child.id}`}
-                name={child.name}
-                count={child.total_item_count}
-                icon={<Icon className="size-3.5 shrink-0 opacity-70" strokeWidth={1.6} />}
-              />
-            );
-          })}
-        </PlaceChipRow>
-      )}
-
       {selectedLocation && (
         <div
           className="mb-3 flex items-center gap-1 rounded-xl bg-secondary/55 py-0.5 pl-3 pr-1 text-xs"
@@ -546,17 +511,29 @@ export function RoomDetailPage() {
                   <MoveRight />
                   Move contents
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  destructive
-                  onSelect={() => attemptLocationDelete(selectedLocation)}
-                >
-                  <Trash2 />
-                  Delete place
-                </DropdownMenuItem>
+                {!selectedLocation.owner_item && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      destructive
+                      onSelect={() => attemptLocationDelete(selectedLocation)}
+                    >
+                      <Trash2 />
+                      Delete place
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Show whole room"
+            onClick={() => selectLocation(null)}
+          >
+            <X />
+          </Button>
         </div>
       )}
 
@@ -568,6 +545,7 @@ export function RoomDetailPage() {
           onSortChange={(value) => updateItemsParam("sort", value === "created_desc" ? "" : value)}
           search={search}
           searchLabel="Search in this room or place"
+          visibleSearch
           onSearchChange={(value) => {
             setSearch(value);
             selection.clearSelection("Selection cleared because the search changed.");
@@ -582,9 +560,9 @@ export function RoomDetailPage() {
 
         <BulkSelectionNotice selection={selection} />
 
-        {items.length > 0 && selection.selecting && (
+        {visible.length > 0 && selection.selecting && (
           <div className="mb-2">
-            <BulkSelectionControls selection={selection} showing={items.length} total={totalItems} />
+            <BulkSelectionControls selection={selection} showing={visible.length} total={items.length} visibleOnly />
           </div>
         )}
 
@@ -595,18 +573,21 @@ export function RoomDetailPage() {
           onNotice={selection.showNotice}
         />
 
-        {itemsQuery.isPending ? (
+        {itemsQuery.isPending || locationsQuery.isPending ? (
           <div className="space-y-2">
             {Array.from({ length: 6 }).map((_, index) => (
               <Skeleton key={index} className="h-16 rounded-2xl" />
             ))}
           </div>
-        ) : itemsQuery.isError ? (
+        ) : itemsQuery.isError || locationsQuery.isError ? (
           <ErrorState
-            message="We couldn't load the items in this room."
-            onRetry={() => void itemsQuery.refetch()}
+            message="We couldn't load the items or places in this room."
+            onRetry={() => {
+              if (itemsQuery.isError) void itemsQuery.refetch();
+              if (locationsQuery.isError) void locationsQuery.refetch();
+            }}
           />
-        ) : items.length === 0 ? (
+        ) : !root.items.length && !root.branches.length ? (
           <EmptyState
             title={
               qParam
@@ -630,35 +611,27 @@ export function RoomDetailPage() {
                     ? "Sub-rooms and nested places may still contain items. Switch to Include nested to see them."
                     : "Add the first item to this room and give it a precise place to live."
             }
-            actionLabel={qParam ? undefined : "Add items"}
-            onAction={qParam ? undefined : () => openAddItems(addItemsContext)}
+            actionLabel={qParam || !canWrite ? undefined : "Add items"}
+            onAction={qParam || !canWrite ? undefined : () => openAddItems(addItemsContext)}
             className="py-10"
           />
         ) : (
           <>
-            {view === "grid" ? (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3.5 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] sm:gap-4">
-                {items.map((item) => (
-                  <ItemCard key={item.id} item={item} origin={origin} selection={selection.itemSelection(item)} />
-                ))}
-              </div>
-            ) : (
-              <div className="surface divide-y divide-border/60 overflow-hidden p-1">
-                {items.map((item) => (
-                  <ItemRow key={item.id} item={item} origin={origin} selection={selection.itemSelection(item)} />
-                ))}
-              </div>
-            )}
-            {itemsQuery.hasNextPage && (
-              <div className="mt-6 flex justify-center">
-                <Button
-                  variant="outline"
-                  onClick={() => void itemsQuery.fetchNextPage()}
-                  disabled={itemsQuery.isFetchingNextPage}
-                >
-                  {itemsQuery.isFetchingNextPage ? "Loading…" : "Load more items"}
-                </Button>
-              </div>
+            <RoomInventory
+              root={root}
+              rooms={rooms}
+              locations={allLocations}
+              origin={origin}
+              view={view}
+              selection={selection}
+              toggle={toggle}
+              search={Boolean(qParam)}
+            />
+            {canWrite && items.length === 0 && (
+              <Button className="mt-3" onClick={() => openAddItems(addItemsContext)}>
+                <Plus />
+                Add items
+              </Button>
             )}
           </>
         )}

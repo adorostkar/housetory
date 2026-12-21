@@ -11,7 +11,6 @@ import { cn } from "@/lib/utils";
 const chipClass =
   "inline-flex min-h-9 max-w-[16rem] shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring coarse:min-h-11";
 const idleClass = "border-border bg-card/70 text-foreground hover:bg-secondary/60";
-const activeClass = "border-primary bg-primary text-primary-foreground";
 
 /** One row of place chips. It scrolls sideways on a phone and wraps on wider screens. */
 export function PlaceChipRow({
@@ -62,34 +61,6 @@ function ChipContent({
   );
 }
 
-/** A chip that narrows the list on this page to one place. */
-export function PlaceFilterChip({
-  name,
-  count,
-  icon,
-  active,
-  onClick,
-}: {
-  name: string;
-  count?: number;
-  icon?: React.ReactNode;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      aria-label={chipLabel(name, count)}
-      title={name}
-      onClick={onClick}
-      className={cn(chipClass, active ? activeClass : idleClass)}
-    >
-      <ChipContent icon={icon} name={name} count={count} />
-    </button>
-  );
-}
-
 /** A chip that opens the page of a place inside this one. */
 export function PlaceLinkChip({
   to,
@@ -118,9 +89,7 @@ export function PlaceLinkChip({
 export type ContentsScope = "nested" | "direct";
 
 /**
- * The one row of list tools on a room or container page, the same shape as on
- * the item list: sort, Filters, view. Filters holds the search inside this place
- * and the nested/direct choice. It starts closed; what is active shows as chips.
+ * Rooms keep search visible and put sort in Filters. Other places keep sort visible.
  */
 export function PlaceListTools({
   sort,
@@ -129,6 +98,7 @@ export function PlaceListTools({
   onSortChange,
   search,
   searchLabel,
+  visibleSearch = false,
   onSearchChange,
   scope,
   showScope,
@@ -143,6 +113,7 @@ export function PlaceListTools({
   onSortChange: (value: string) => void;
   search: string;
   searchLabel: string;
+  visibleSearch?: boolean;
   onSearchChange: (value: string) => void;
   scope: ContentsScope;
   /** False when nothing can be nested here, so the choice would do nothing. */
@@ -156,30 +127,55 @@ export function PlaceListTools({
   const panelId = React.useId();
   const term = search.trim();
   const chips = [
-    term ? { key: "search", label: `Search: ${term}`, remove: () => onSearchChange("") } : null,
+    term && !visibleSearch ? { key: "search", label: `Search: ${term}`, remove: () => onSearchChange("") } : null,
     scope === "direct"
       ? { key: "scope", label: "Direct only", remove: () => onScopeChange("nested") }
       : null,
   ].filter((chip): chip is NonNullable<typeof chip> => chip !== null);
+  const sortField = (
+    <div className="w-[6.5rem] shrink-0 sm:w-36">
+      <Select
+        aria-label={sortLabel}
+        value={sort}
+        onChange={(event) => onSortChange(event.target.value)}
+        className="rounded-lg pl-2.5 pr-7 text-sm [&+svg]:right-2"
+      >
+        {sortOptions.map(([value, label]) => (
+          <option key={value} value={value}>{label}</option>
+        ))}
+      </Select>
+    </div>
+  );
+  const searchField = (
+    <div className={cn("relative flex-1", visibleSearch ? "min-w-0" : "min-w-[10rem]")}>
+      <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        value={search}
+        onChange={(event) => onSearchChange(event.target.value)}
+        placeholder="Search here"
+        aria-label={searchLabel}
+        autoComplete="off"
+        maxLength={visibleSearch ? 200 : undefined}
+        className={cn("pl-10", visibleSearch && "pr-10 text-base")}
+      />
+      {visibleSearch && search && (
+        <button
+          type="button"
+          className="absolute right-0 top-0 flex size-11 items-center justify-center rounded-xl"
+          aria-label="Clear search"
+          onClick={() => onSearchChange("")}
+        >
+          <X className="size-4" />
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <>
       {/* One row of tools. It only wraps on the narrowest phones with the rooms open. */}
       <div className="mb-3 flex flex-wrap items-center gap-x-1.5 gap-y-2">
-        <div className="w-[6.5rem] shrink-0 sm:w-36">
-          <Select
-            aria-label={sortLabel}
-            value={sort}
-            onChange={(event) => onSortChange(event.target.value)}
-            className="rounded-lg pl-2.5 pr-7 text-sm [&+svg]:right-2"
-          >
-            {sortOptions.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </div>
+        {visibleSearch ? searchField : sortField}
         <button
           type="button"
           className="relative flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-input/90 bg-card/65 px-2.5 text-sm text-foreground transition-colors hover:bg-secondary/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -218,17 +214,7 @@ export function PlaceListTools({
         <div className="surface mb-3 p-3">
           {open && (
             <div id={panelId} className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[10rem] flex-1">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(event) => onSearchChange(event.target.value)}
-                  placeholder="Search here"
-                  aria-label={searchLabel}
-                  autoComplete="off"
-                  className="pl-10"
-                />
-              </div>
+              {visibleSearch ? sortField : searchField}
               {showScope && (
                 <div
                   className="inline-flex shrink-0 rounded-full border border-border/70 bg-background/50"

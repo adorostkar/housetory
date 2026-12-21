@@ -3,8 +3,11 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { setOfflineGate } from "@/lib/api";
+import { answerOffline } from "@/lib/offline/resolver";
+import { testCopy, testItem } from "@/lib/offline/test-copy";
 import {
-  useCaptureReviews, useDocuments, useInvalidateInventory, useItemHistory, useItems, usePendingActions,
+  useCaptureReviews, useDocuments, useInvalidateInventory, useItemHistory, useItems, usePendingActions, useRoomItems,
 } from "@/lib/queries";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -23,6 +26,47 @@ function setup() {
 }
 
 describe("inventory requests", () => {
+  it("loads every page before filtering direct room items, including hits past a full page of stored items", async () => {
+    const { client, wrapper, fetch } = setup();
+    const stored = Array.from({ length: 100 }, (_, id) => ({ id: String(id), location: { id: "box" } }));
+    fetch.mockImplementation(async (url) => {
+      const offset = Number(new URL(url, "http://localhost").searchParams.get("offset"));
+      return Response.json({ items: offset ? [{ id: "lamp", location: null }] : stored, total: 101, offset });
+    });
+    const hook = renderHook(() => useRoomItems({ room_id: "room", include_descendants: false }), { wrapper });
+    await waitFor(() => expect(hook.result.current.data?.map((item) => item.id)).toEqual(["lamp"]));
+    expect(fetch.mock.calls[1]?.[0]).toContain("offset=100");
+    hook.unmount();
+    client.clear();
+  });
+
+  it("uses the same direct and nested scopes from an offline copy, including focused places", async () => {
+    const { client, wrapper, fetch } = setup();
+    const copy = testCopy();
+    copy.snapshot.items.push(testItem("lamp", "Lamp", { room: { id: "garage", name: "Garage" } }));
+    setOfflineGate({
+      intercept: async (_, path) => ({ data: answerOffline(copy, path) }),
+      onUnreachable: async () => undefined,
+      onResponse: vi.fn(),
+      watch: () => null,
+    });
+    try {
+      const hook = renderHook(() => ({
+        direct: useRoomItems({ room_id: "garage", include_descendants: false }),
+        nested: useRoomItems({ room_id: "garage", include_descendants: true }),
+        box: useRoomItems({ room_id: "garage", location_id: "box", include_descendants: false }),
+      }), { wrapper });
+      await waitFor(() => expect(hook.result.current.nested.data).toHaveLength(2));
+      expect(hook.result.current.direct.data?.map((item) => item.id)).toEqual(["lamp"]);
+      expect(hook.result.current.box.data?.map((item) => item.id)).toEqual(["drill"]);
+      expect(fetch).not.toHaveBeenCalled();
+      hook.unmount();
+    } finally {
+      setOfflineGate(null);
+      client.clear();
+    }
+  });
+
   it("requests lightweight item and document lists", async () => {
     const { client, wrapper, fetch } = setup();
     const hook = renderHook(() => ({ items: useItems({}), documents: useDocuments() }), { wrapper });

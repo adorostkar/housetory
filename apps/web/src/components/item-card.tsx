@@ -22,7 +22,7 @@ import {
 } from "@/lib/utils";
 
 /** An item is being opened from a list: the list keeps its place and its order. */
-function leaveList(origin: ItemOrigin | null) {
+export function leaveList(origin: ItemOrigin | null) {
   rememberListScroll(origin);
   holdRecentItemsSnapshot();
 }
@@ -39,18 +39,20 @@ export function ItemCard({
   selection,
   origin,
   hidePurchaseValue = false,
+  pathLabel,
 }: {
   item: ItemListEntry;
   className?: string;
   selection?: ItemSelection;
   origin?: ItemOrigin | null;
   hidePurchaseValue?: boolean;
+  pathLabel?: string;
 }) {
   const photo = item.primary_photo;
   const representative = item.representative_image ?? null;
   const place = itemContainer(item) ?? item.location;
   const path = itemLocationPath(item, useItemPathScope(), place ? [place] : []);
-  const shortened = path.short !== path.full;
+  const shortened = pathLabel === undefined && path.short !== path.full;
   const price = item.purchase?.price_cents;
   const warrantyActive =
     item.warranty?.status === "active" || item.warranty?.status === "expiring";
@@ -200,24 +202,27 @@ export function ItemCard({
           )}
           <div
             className="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted-foreground"
-            title={path.full || undefined}
+            title={pathLabel ?? path.full}
           >
+            {pathLabel && <span className="[overflow-wrap:anywhere]">{pathLabel}</span>}
             {shortened && <span className="sr-only">{path.full}</span>}
-            <span className="contents" aria-hidden={shortened || undefined}>
-              {path.segments.map((segment, index) => (
-                <React.Fragment key={segment.key}>
-                  {index > 0 && <span className="text-border">/</span>}
-                  <span
-                    className={cn(
-                      "truncate",
-                      segment.place?.is_container && "font-medium text-foreground/75",
-                    )}
-                  >
-                    {segment.text}
-                  </span>
-                </React.Fragment>
-              ))}
-            </span>
+            {pathLabel === undefined && (
+              <span className="contents" aria-hidden={shortened || undefined}>
+                {path.segments.map((segment, index) => (
+                  <React.Fragment key={segment.key}>
+                    {index > 0 && <span className="text-border">/</span>}
+                    <span
+                      className={cn(
+                        "truncate",
+                        segment.place?.is_container && "font-medium text-foreground/75",
+                      )}
+                    >
+                      {segment.text}
+                    </span>
+                  </React.Fragment>
+                ))}
+              </span>
+            )}
             {!item.room && !item.location && (
               <span className="italic opacity-80">No place assigned</span>
             )}
@@ -277,11 +282,13 @@ export function ItemRow({
   selection,
   origin,
   hidePurchaseValue = false,
+  pathLabel,
 }: {
   item: ItemListEntry;
   selection?: ItemSelection;
   origin?: ItemOrigin | null;
   hidePurchaseValue?: boolean;
+  pathLabel?: string;
 }) {
   const photo = item.primary_photo;
   const representative = item.representative_image ?? null;
@@ -291,6 +298,12 @@ export function ItemRow({
     useItemPathScope(),
     item.location_path.length > 0 ? item.location_path : item.location ? [item.location] : [],
   );
+  const extras = [
+    item.category?.name,
+    item.purchase?.price_cents != null
+      ? `${hidePurchaseValue ? "••••••" : formatCurrency(item.purchase.price_cents, item.purchase.currency)}${item.purchase.is_shared ? " shared" : ""}`
+      : null,
+  ].filter(Boolean).join(" · ");
   const row = (
     <Link
       to={itemHref(item.id, origin, item.household?.id)}
@@ -300,7 +313,10 @@ export function ItemRow({
         selection?.selected && "bg-sage-soft/45 ring-1 ring-sage/35",
       )}
     >
-      <div className="relative size-12 shrink-0 overflow-hidden rounded-lg bg-secondary/70">
+      <div className={cn(
+        "relative shrink-0 overflow-hidden rounded-lg bg-secondary/70",
+        pathLabel === "" ? "size-7" : "size-12",
+      )}>
         {photo ? (
           <img
             src={photo.thumbnail_url}
@@ -357,10 +373,13 @@ export function ItemRow({
           </div>
         )}
         <p
-          className="mt-0.5 truncate text-2xs text-muted-foreground"
-          title={path.full || undefined}
+          className={cn(
+            "mt-0.5 text-2xs text-muted-foreground",
+            pathLabel === undefined ? "truncate" : "[overflow-wrap:anywhere]",
+          )}
+          title={pathLabel ?? path.full}
         >
-          {path.short !== path.full ? (
+          {pathLabel !== undefined ? pathLabel : path.short !== path.full ? (
             <>
               <span className="sr-only">{path.full}</span>
               <span aria-hidden>{path.short || "No location"}</span>
@@ -369,15 +388,11 @@ export function ItemRow({
             path.short || "No location"
           )}
           {/* Category and price are extra; they show where the row has room for them. */}
-          <span className="hidden sm:inline">
-            {item.category ? ` · ${item.category.name}` : ""}
-            {item.purchase?.price_cents != null &&
-              ` · ${
-                hidePurchaseValue
-                  ? "••••••"
-                  : formatCurrency(item.purchase.price_cents, item.purchase.currency)
-              }${item.purchase.is_shared ? " shared" : ""}`}
-          </span>
+          {extras && (
+            <span className="hidden sm:inline">
+              {pathLabel !== "" && " · "}{extras}
+            </span>
+          )}
         </p>
       </div>
       {item.warranty?.end_date && (
@@ -390,26 +405,32 @@ export function ItemRow({
   if (!selection) return row;
   return (
     <div className="relative flex min-w-0 items-center">
-      <label className="ml-1 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border/70 bg-card/70 sm:size-7 coarse:!size-11">
-        <input
-          type="checkbox"
-          className="size-4 cursor-pointer accent-primary disabled:cursor-not-allowed"
-          checked={selection.selected}
-          disabled={selection.disabled}
-          onChange={selection.onToggle}
-          aria-label={`Select ${item.name}`}
-        />
-      </label>
+      <ItemRowCheckbox item={item} selection={selection} />
       <div className="min-w-0 flex-1">{row}</div>
     </div>
   );
 }
 
-function TakenOutLabels({ item }: { item: ItemListEntry }) {
+export function ItemRowCheckbox({ item, selection }: { item: ItemListEntry; selection: ItemSelection }) {
+  return (
+    <label className="ml-1 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border/70 bg-card/70 sm:size-7 coarse:!size-11">
+      <input
+        type="checkbox"
+        className="size-4 cursor-pointer accent-primary disabled:cursor-not-allowed"
+        checked={selection.selected}
+        disabled={selection.disabled}
+        onChange={selection.onToggle}
+        aria-label={`Select ${item.name}`}
+      />
+    </label>
+  );
+}
+
+export function TakenOutLabels({ item }: { item: ItemListEntry }) {
   const mark = item.with_container;
   if (!item.take_outs?.length && !mark) return null;
   return (
-    <p className="mt-1 text-xs font-medium text-brass [overflow-wrap:anywhere]">
+    <span className="mt-1 block text-xs font-medium text-brass [overflow-wrap:anywhere]">
       {item.take_outs?.map((entry) => (
         <span key={entry.id} className="block">
           {takeOutLabel(entry, item.quantity)}{entry.whereabouts && ` · ${entry.whereabouts}`}
@@ -420,6 +441,6 @@ function TakenOutLabels({ item }: { item: ItemListEntry }) {
           {withContainerLabel(mark, item.quantity)}{mark.whereabouts && ` · ${mark.whereabouts}`}
         </span>
       )}
-    </p>
+    </span>
   );
 }

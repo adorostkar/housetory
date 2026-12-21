@@ -46,6 +46,7 @@ import type {
   ImportBatchList,
   ItemDetailResponse,
   ItemImageState,
+  ItemListEntry,
   ItemSummaryList,
   LabelTemplateList,
   Overview,
@@ -416,19 +417,37 @@ export interface ItemFilters {
     | "location_asc";
 }
 
+function itemPage(filters: ItemFilters, limit: number, offset: number, signal: AbortSignal) {
+  return api.get<ItemSummaryList>(
+    `/items${buildQuery({ ...filters, limit, offset, representation: "summary" })}`,
+    { signal },
+  );
+}
+
+// An owner and its contents can be on different pages. Publish the room as one result.
+export function useRoomItems(filters: ItemFilters & { room_id: string }) {
+  return useQuery({
+    queryKey: [...queryKeys.items, "room", filters],
+    queryFn: async ({ signal }) => {
+      const items: ItemListEntry[] = [];
+      while (true) {
+        const page = await itemPage(filters, 100, items.length, signal);
+        items.push(...page.items);
+        if (items.length >= page.total) break;
+        if (!page.items.length) throw new Error("The room inventory was incomplete.");
+      }
+      // A room filter without descendants still includes every place in that room.
+      return filters.include_descendants || filters.location_id
+        ? items
+        : items.filter((item) => !item.location);
+    },
+  });
+}
+
 export function useItems(filters: ItemFilters, limit = 24, enabled = true) {
   return useInfiniteQuery({
     queryKey: [...queryKeys.items, "summary", filters, limit],
-    queryFn: ({ pageParam, signal }) =>
-      api.get<ItemSummaryList>(
-        `/items${buildQuery({
-          ...filters,
-          limit,
-          offset: pageParam,
-          representation: "summary",
-        })}`,
-        { signal },
-      ),
+    queryFn: ({ pageParam, signal }) => itemPage(filters, limit, pageParam, signal),
     initialPageParam: 0,
     getNextPageParam: (lastPage) => {
       const nextOffset = lastPage.offset + lastPage.items.length;

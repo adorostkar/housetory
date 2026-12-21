@@ -282,12 +282,15 @@ export function BulkSelectionControls({
   selection,
   showing,
   total,
+  visibleOnly = false,
 }: {
   selection: BulkSelection;
   showing: number;
   total: number;
+  visibleOnly?: boolean;
 }) {
   if (!selection.selecting) return null;
+  const scope = visibleOnly ? "visible" : "loaded";
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-2xs text-muted-foreground">
       {selection.selectableItems.length > 0 && (
@@ -298,15 +301,15 @@ export function BulkSelectionControls({
             className="size-4 accent-primary"
             checked={selection.allLoadedSelected}
             onChange={selection.toggleAllLoaded}
-            aria-label="Select all loaded items"
+            aria-label={`Select all ${scope} items`}
           />
-          <span>Select all loaded ({selection.selectableItems.length})</span>
+          <span>Select all {scope} ({selection.selectableItems.length})</span>
         </label>
       )}
       <span aria-hidden>·</span>
       <span>
         Showing {showing} of {total}
-        {showing < total ? "; only loaded items can be selected" : ""}
+        {showing < total ? `; only ${scope} items can be selected` : ""}
       </span>
     </div>
   );

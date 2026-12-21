@@ -146,18 +146,19 @@ A room is a place in the room rail, so its page is the everyday list of what is
 in that room.
 
 - **Contents first.** The title row has the name, the counts, **Select** and the
-  ⋯ menu. Under the place chips there is one row of tools, as on the item list:
-  sort, **Filters** and the view buttons. Filters opens the search inside this
-  place and the nested/direct choice (shown only when something can be nested
-  there). An active search or "Direct only" shows as a chip that can be removed.
-  Compact rows are the default view.
-- **Selection on request.** Checkboxes and "Select all loaded" appear only after
+  ⋯ menu. In a room, search is always visible. It finds items even in closed
+  branches and shows their paths. Clear the search to return to the same open
+  branches. **Filters** has sort and **Direct only**. Container pages keep
+  search in **Filters** and sort beside it.
+- **Selection on request.** Checkboxes and "Select all" appear only after
   **Select** is pressed. The Contents tab of an item that stores things works
   the same way.
-- **Places as chips.** Places inside a room are one row of chips above the list.
-  A chip narrows the list to that place. The chosen place then shows **Open**
-  (its own page) and a ⋯ menu with edit, add nested place, move contents and
-  delete. Sub-rooms and nested containers are chips that open their page.
+- **One room list.** Items sit beside the sub-rooms and storage places at their
+  level. Open several branches at once. A toolbox that holds items appears once:
+  its name opens its contents and **Details** opens the item. Select all acts on
+  visible items, not items in closed branches. Use **Show only** to focus on a
+  place and make it the destination for **Add**. The focused place has **Open**
+  and a ⋯ menu. A place linked to an item cannot be deleted here.
 - **One ⋯ menu.** Add a place, add a sub-room, add photo, edit, move contents,
   move to property, containers, export evidence and delete are in "Room
   options". A container has "Container options" with edit, add photo, move

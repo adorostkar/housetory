@@ -815,6 +815,8 @@ test("places: rooms, a room, containers, a container and labels", async ({ brows
         await closeDialog(page);
 
         await page.goto(`/rooms/${data.roomId}`);
+        const box = main(page).getByRole("button", { name: /^Touch box/ });
+        if (await box.getAttribute("aria-expanded") === "false") await open(box);
         await expect(main(page).getByRole("link", { name: new RegExp(data.itemName) }).first()).toBeVisible();
         await audit.check("room page");
         await open(main(page).getByRole("button", { name: "Filters" }));

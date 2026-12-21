@@ -152,6 +152,13 @@ function nameRank(name: string, needle: string): number {
 
 function listItems(copy: OfflineCopy, params: URLSearchParams) {
   const { rooms, locations } = copy.snapshot;
+  const roomsById = new Map(rooms.items.map((room) => [room.id, room]));
+  const locationsById = new Map(locations.items.map((location) => [location.id, location]));
+  const placeRoom = (item: ItemDetail): Room | undefined => {
+    if (item.room) return roomsById.get(item.room.id);
+    const location = item.location ? locationsById.get(item.location.id) : undefined;
+    return location ? roomsById.get(location.room_id) : undefined;
+  };
   const descendants = flag(params, "include_descendants");
   let rows = copy.snapshot.items;
   if (!flag(params, "include_archived")) rows = rows.filter((item) => !item.is_archived);
@@ -161,7 +168,7 @@ function listItems(copy: OfflineCopy, params: URLSearchParams) {
   const roomId = params.get("room_id");
   if (roomId) {
     const ids = descendants ? withDescendants(rooms.items, roomId) : new Set([roomId]);
-    rows = rows.filter((item) => item.room !== null && ids.has(item.room.id));
+    rows = rows.filter((item) => ids.has(placeRoom(item)?.id ?? ""));
   }
   const locationId = params.get("location_id");
   if (locationId) {
@@ -182,13 +189,6 @@ function listItems(copy: OfflineCopy, params: URLSearchParams) {
   const term = (params.get("q") ?? "").trim();
   if (term) rows = rows.filter(itemMatcher(copy, term));
 
-  const roomsById = new Map(rooms.items.map((room) => [room.id, room]));
-  const locationsById = new Map(locations.items.map((location) => [location.id, location]));
-  const placeRoom = (item: ItemDetail): Room | undefined => {
-    if (item.room) return roomsById.get(item.room.id);
-    const location = item.location ? locationsById.get(item.location.id) : undefined;
-    return location ? roomsById.get(location.room_id) : undefined;
-  };
   const sort = params.get("sort") ?? "created_desc";
   const newestFirst = (a: ItemDetail, b: ItemDetail) => compareRaw(b.created_at, a.created_at);
   const order: Record<string, (a: ItemDetail, b: ItemDetail) => number> = {
