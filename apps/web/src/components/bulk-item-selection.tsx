@@ -105,11 +105,13 @@ function writeStoredSelection(scopeKey: string, selected: Set<string>) {
 
 export function useBulkSelection({
   items,
+  pending = false,
   enabled,
   scopeKey,
   onRequest = false,
 }: {
   items: ItemListEntry[];
+  pending?: boolean;
   enabled: boolean;
   scopeKey: string;
   /**
@@ -145,7 +147,7 @@ export function useBulkSelection({
 
   React.useEffect(() => {
     // Nothing is loaded yet (for example on the way back to the list): keep waiting.
-    if (!loadedIdsKey) return;
+    if (!loadedIdsKey || pending) return;
     const current = selectedRef.current;
     if (current.size === 0) return;
     const loaded = new Set(loadedIdsKey.split("|"));
@@ -158,7 +160,7 @@ export function useBulkSelection({
         dropped === 1 ? "is" : "are"
       } no longer in the loaded list and ${dropped === 1 ? "was" : "were"} taken out of the selection.`,
     );
-  }, [loadedIdsKey]);
+  }, [loadedIdsKey, pending]);
 
   const selectableItems = items.filter((item) => !item.is_archived);
   const selectedItems = items.filter((item) => selected.has(item.id));

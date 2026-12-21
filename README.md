@@ -70,7 +70,9 @@ Tailscale is optional.
   inside show “With Toolbox, taken out by …”. Things that are on loan or taken
   out on their own are not marked. **Put back** on the toolbox brings them all back.
 - Items with search across room, place, category, tag and item fields; quantities,
-  condition, categories and tags. The item list is ordered by **Recent**
+  condition, categories and tags. In **All items**, open a storage item to see
+  what it holds. Room and place names stay visible. Search and filters show all
+  matches with their paths. Each level is ordered by **Recent**
   (the default), **Newest**, **Name** or **Location**. Recent puts the items
   opened last first. The opened items are remembered on the device only, so
   another phone or browser has its own order.

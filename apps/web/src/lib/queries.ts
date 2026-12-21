@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -399,6 +400,7 @@ export function useTags(enabled = true) {
 }
 
 export interface ItemFilters {
+  item_parent?: string;
   q?: string;
   property_id?: string;
   room_id?: string;
@@ -424,18 +426,32 @@ function itemPage(filters: ItemFilters, limit: number, offset: number, signal: A
   );
 }
 
+async function allItemPages(filters: ItemFilters, signal: AbortSignal) {
+  const items: ItemListEntry[] = [];
+  while (true) {
+    const page = await itemPage(filters, 100, items.length, signal);
+    items.push(...page.items);
+    if (items.length >= page.total) return items;
+    if (!page.items.length) throw new Error("The inventory was incomplete.");
+  }
+}
+
+export function useItemContents(ownerIds: string[], sort: ItemFilters["sort"]) {
+  const queries = useQueries({
+    queries: ownerIds.map((item_parent) => ({
+      queryKey: [...queryKeys.items, "contents", item_parent, sort],
+      queryFn: ({ signal }: { signal: AbortSignal }) => allItemPages({ item_parent, sort }, signal),
+    })),
+  });
+  return new Map(queries.map((query, index) => [ownerIds[index]!, query]));
+}
+
 // An owner and its contents can be on different pages. Publish the room as one result.
 export function useRoomItems(filters: ItemFilters & { room_id: string }) {
   return useQuery({
     queryKey: [...queryKeys.items, "room", filters],
     queryFn: async ({ signal }) => {
-      const items: ItemListEntry[] = [];
-      while (true) {
-        const page = await itemPage(filters, 100, items.length, signal);
-        items.push(...page.items);
-        if (items.length >= page.total) break;
-        if (!page.items.length) throw new Error("The room inventory was incomplete.");
-      }
+      const items = await allItemPages(filters, signal);
       // A room filter without descendants still includes every place in that room.
       return filters.include_descendants || filters.location_id
         ? items

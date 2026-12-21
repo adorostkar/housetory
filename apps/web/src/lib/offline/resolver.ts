@@ -164,6 +164,29 @@ function listItems(copy: OfflineCopy, params: URLSearchParams) {
   let rows = copy.snapshot.items;
   if (!flag(params, "include_archived")) rows = rows.filter((item) => !item.is_archived);
 
+  const parent = params.get("item_parent");
+  const owned = new Map<string, StorageLocation>();
+  if (parent) {
+    const active = new Set(rows.filter((item) => !item.is_archived).map((item) => item.id));
+    for (const place of locations.items) {
+      if (place.owner_item && active.has(place.owner_item.id)) {
+        owned.set(place.owner_item.id, place);
+      }
+    }
+    rows = rows.filter((item) => {
+      let place = item.location && locationsById.get(item.location.id);
+      const seen = new Set<string>();
+      while (place && !seen.has(place.id)) {
+        if (place.owner_item && owned.has(place.owner_item.id)) {
+          return place.owner_item.id === parent;
+        }
+        seen.add(place.id);
+        place = place.parent_id ? locationsById.get(place.parent_id) : undefined;
+      }
+      return parent === "root";
+    });
+  }
+
   const propertyId = params.get("property_id");
   if (propertyId) rows = rows.filter((item) => item.property?.id === propertyId);
   const roomId = params.get("room_id");
@@ -213,7 +236,15 @@ function listItems(copy: OfflineCopy, params: URLSearchParams) {
       chosen(a, b) ||
       compareRaw(a.id, b.id),
   );
-  return page(sorted, params, 30);
+  const result = page(sorted, params, 30);
+  return {
+    ...result,
+    items: result.items.map((item) => ({
+      ...item,
+      room: item.room ?? placeRoom(item) ?? null,
+      owned_location: owned.get(item.id) ?? null,
+    })),
+  };
 }
 
 function findItem(copy: OfflineCopy, itemId: string): ItemDetail {

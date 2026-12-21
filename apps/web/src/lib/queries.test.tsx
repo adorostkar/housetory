@@ -7,7 +7,7 @@ import { setOfflineGate } from "@/lib/api";
 import { answerOffline } from "@/lib/offline/resolver";
 import { testCopy, testItem } from "@/lib/offline/test-copy";
 import {
-  useCaptureReviews, useDocuments, useInvalidateInventory, useItemHistory, useItems, usePendingActions, useRoomItems,
+  useCaptureReviews, useDocuments, useInvalidateInventory, useItemContents, useItemHistory, useItems, usePendingActions, useRoomItems,
 } from "@/lib/queries";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -26,6 +26,25 @@ function setup() {
 }
 
 describe("inventory requests", () => {
+  it("loads the next page of an open item without requesting the rest of the household", async () => {
+    const { client, wrapper, fetch } = setup();
+    fetch.mockImplementation(async (url) => {
+      const params = new URL(url, "http://localhost").searchParams;
+      const offset = Number(params.get("offset"));
+      const items = Array.from({ length: offset ? 1 : 100 }, (_, i) => ({ id: `${offset + i}` }));
+      return Response.json({ items, total: 101, offset });
+    });
+    const hook = renderHook(() => useItemContents(["toolbox"], "name_asc"), { wrapper });
+    await waitFor(() => expect(hook.result.current.get("toolbox")?.data?.[100]?.id).toBe("100"));
+    expect(fetch.mock.calls).toHaveLength(2);
+    for (const [url] of fetch.mock.calls) {
+      expect(url).toContain("item_parent=toolbox");
+      expect(url).toContain("sort=name_asc");
+    }
+    hook.unmount();
+    client.clear();
+  });
+
   it("loads every page before filtering direct room items, including hits past a full page of stored items", async () => {
     const { client, wrapper, fetch } = setup();
     const stored = Array.from({ length: 100 }, (_, id) => ({ id: String(id), location: { id: "box" } }));

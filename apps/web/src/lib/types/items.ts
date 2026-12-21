@@ -202,6 +202,7 @@ export interface ItemListEntry {
   property?: PropertyBrief | null;
   location: LocationBrief | null;
   location_path: LocationBrief[];
+  owned_location?: LocationBrief | null;
   category: CategoryBrief | null;
   tags: TagBrief[];
   primary_photo: Photo | null;

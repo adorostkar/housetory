@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { answerOffline } from "@/lib/offline/resolver";
-import { testCopy } from "@/lib/offline/test-copy";
+import { testCopy, testItem } from "@/lib/offline/test-copy";
 import type {
   ContainerDetail,
   ItemDetailResponse,
@@ -61,6 +61,28 @@ describe("the item list from the offline copy", () => {
     const page = answerOffline(copy, "/items?sort=name_asc&limit=2&offset=2") as ItemSummaryList;
     expect(page).toMatchObject({ total: 3, limit: 2, offset: 2 });
     expect(page.items.map((item) => item.name)).toEqual(["Kettle"]);
+  });
+
+  it("uses the nearest available owner through plain places before paging", () => {
+    const nested = testCopy();
+    const [shelf, box] = nested.snapshot.locations.items;
+    const owner = testItem("tools", "Toolbox");
+    nested.snapshot.items.push(owner);
+    nested.snapshot.locations.items = [
+      { ...shelf!, owner_item: owner },
+      { ...box!, owner_item: { id: "missing", name: "Absent" } },
+    ];
+    const browse = (parent: string) =>
+      answerOffline(nested, `/items?item_parent=${parent}&sort=name_asc`) as ItemSummaryList;
+    expect(browse("root").items.map((item) => item.name)).toEqual(["Axe", "Kettle", "Toolbox"]);
+    expect(browse("root").items[2]?.owned_location?.id).toBe("shelf");
+    expect(browse("tools").items.map((item) => item.id)).toEqual(["drill"]);
+    const inner = testItem("case", "Bit case", { location: shelf! });
+    nested.snapshot.items.push(inner);
+    nested.snapshot.locations.items[1] = { ...box!, owner_item: inner };
+    expect(browse("tools").items.map((item) => item.id)).toEqual(["case"]);
+    expect(browse("case").items.map((item) => item.id)).toEqual(["drill"]);
+    expect((answerOffline(nested, "/items?q=drill") as ItemSummaryList).total).toBe(1);
   });
 });
 

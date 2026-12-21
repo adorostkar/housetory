@@ -5,6 +5,18 @@ and action workflow. The same item rows and cards, checkboxes (shown after
 **Select** is pressed), `Move`, `Tags`, `Category`,
 `Images` and evidence-export actions are used rather than a second implementation.
 
+## All items
+
+Rooms and plain storage places appear in the location label. Open an item that
+provides storage to see its contents, or choose **Details** to open the item
+itself. Nested items appear under their nearest storage item. Items without a
+place or a linked owner stay in the main list.
+
+The main list loads 24 rows at a time. Opening a storage item loads its own
+level, not the whole household. Sorting applies within each level. Search and
+filters show a flat list with paths, so a match is visible even when its owner
+does not match. Clearing the filters restores the open branches.
+
 ## Scoped selection
 
 - A place view selects only items returned by its own bounded query.

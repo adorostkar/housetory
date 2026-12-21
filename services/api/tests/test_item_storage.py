@@ -67,6 +67,41 @@ def enable_storage(client, item_id, **body):
     return response.json()["item"]
 
 
+def test_item_browsing_pages_each_owner_level_before_sort_and_limit(owner_client):
+    room = create_room(owner_client, "Workshop")
+    shelf = create_container(owner_client, room["id"], name="Shelf box")
+    toolbox = create_item(owner_client, "Toolbox", storage_location_id=shelf["id"])
+    box = enable_storage(owner_client, toolbox["id"])["storage"]["location_id"]
+    tray = create_container(owner_client, room["id"], parent_id=box, name="Tray")
+    case = create_item(owner_client, "Bit case", storage_location_id=tray["id"])
+    case_place = enable_storage(owner_client, case["id"])["storage"]["location_id"]
+    bit = create_item(owner_client, "Bit", storage_location_id=case_place)
+    create_item(owner_client, "Hammer", storage_location_id=box)
+    create_item(owner_client, "Lamp")
+
+    def browse(**params):
+        response = owner_client.get(
+            "/api/v1/items", params={"representation": "summary", "sort": "name_asc", **params}
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    first = browse(item_parent="root", limit=1)
+    assert first["total"] == 2
+    assert first["items"][0]["name"] == "Lamp"
+    owner = browse(item_parent="root", offset=1)["items"][0]
+    assert owner["owned_location"]["id"] == box
+    assert owner["location_path"][0]["id"] == shelf["id"]
+    assert browse(item_parent="root", ids=[bit["id"]])["items"] == []
+    children = browse(item_parent=toolbox["id"])["items"]
+    assert [entry["name"] for entry in children] == ["Bit case", "Hammer"]
+    assert children[0]["owned_location"]["id"] == case_place
+    assert children[0]["location_path"][-1]["id"] == tray["id"]
+    assert [entry["id"] for entry in browse(item_parent=case["id"])["items"]] == [bit["id"]]
+    assert browse(q="Bit")["items"][0]["id"] == bit["id"]
+    assert browse()["total"] == 5
+
+
 def test_item_storage_enable_idempotent_retains_ownership_and_counts_once(owner_client):
     room = create_room(owner_client, "Workshop")
     toolbox = create_item(

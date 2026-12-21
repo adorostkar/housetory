@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { ITEM_DISPOSITION_LABELS } from "@/lib/labels";
 import { itemHref, rememberListScroll, type ItemOrigin } from "@/lib/navigation";
 import { holdRecentItemsSnapshot } from "@/lib/recent-items";
-import type { ItemListEntry } from "@/lib/types";
+import type { ItemListEntry, LocationBrief } from "@/lib/types";
 import {
   availableUnits,
   carriedUnits,
@@ -40,6 +40,7 @@ export function ItemCard({
   origin,
   hidePurchaseValue = false,
   pathLabel,
+  places,
 }: {
   item: ItemListEntry;
   className?: string;
@@ -47,11 +48,12 @@ export function ItemCard({
   origin?: ItemOrigin | null;
   hidePurchaseValue?: boolean;
   pathLabel?: string;
+  places?: LocationBrief[];
 }) {
   const photo = item.primary_photo;
   const representative = item.representative_image ?? null;
   const place = itemContainer(item) ?? item.location;
-  const path = itemLocationPath(item, useItemPathScope(), place ? [place] : []);
+  const path = itemLocationPath(item, useItemPathScope(), places ?? (place ? [place] : []));
   const shortened = pathLabel === undefined && path.short !== path.full;
   const price = item.purchase?.price_cents;
   const warrantyActive =
@@ -213,7 +215,7 @@ export function ItemCard({
                     {index > 0 && <span className="text-border">/</span>}
                     <span
                       className={cn(
-                        "truncate",
+                        places ? "[overflow-wrap:anywhere]" : "truncate",
                         segment.place?.is_container && "font-medium text-foreground/75",
                       )}
                     >
@@ -283,6 +285,7 @@ export function ItemRow({
   origin,
   hidePurchaseValue = false,
   pathLabel,
+  places,
   inTree = false,
 }: {
   item: ItemListEntry;
@@ -290,6 +293,7 @@ export function ItemRow({
   origin?: ItemOrigin | null;
   hidePurchaseValue?: boolean;
   pathLabel?: string;
+  places?: LocationBrief[];
   inTree?: boolean;
 }) {
   const photo = item.primary_photo;
@@ -298,7 +302,7 @@ export function ItemRow({
   const path = itemLocationPath(
     item,
     useItemPathScope(),
-    item.location_path.length > 0 ? item.location_path : item.location ? [item.location] : [],
+    places ?? (item.location_path.length > 0 ? item.location_path : item.location ? [item.location] : []),
   );
   const extras = [
     item.category?.name,
@@ -377,7 +381,7 @@ export function ItemRow({
         <p
           className={cn(
             "mt-0.5 text-2xs text-muted-foreground",
-            pathLabel === undefined ? "truncate" : "[overflow-wrap:anywhere]",
+            pathLabel === undefined && !places ? "truncate" : "[overflow-wrap:anywhere]",
           )}
           title={pathLabel ?? path.full}
         >

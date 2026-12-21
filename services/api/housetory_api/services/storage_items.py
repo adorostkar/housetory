@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from ..api.errors import ApiError
 from ..domain import (
@@ -45,6 +45,48 @@ ACTIVE_BORROWED_STATUSES = (
     LoanStatus.OUTSTANDING.value,
     LoanStatus.PARTIALLY_RETURNED.value,
 )
+
+
+def item_browse_places(
+    db: Session, household_id: uuid.UUID
+) -> tuple[list[StorageLocation], dict[uuid.UUID, StorageLocation], dict[uuid.UUID, uuid.UUID]]:
+    """Index live places by owner and map each place to its nearest enclosing item."""
+    rows = db.execute(
+        select(StorageLocation, Item.id)
+        .options(
+            load_only(
+                StorageLocation.id,
+                StorageLocation.parent_id,
+                StorageLocation.name,
+                StorageLocation.kind,
+                StorageLocation.identifier,
+                StorageLocation.container_type,
+                StorageLocation.is_container,
+            )
+        )
+        .outerjoin(
+            Item,
+            (Item.id == StorageLocation.owner_item_id)
+            & (Item.household_id == household_id)
+            & Item.is_archived.is_(False),
+        )
+        .where(StorageLocation.household_id == household_id, StorageLocation.active())
+    ).all()
+    places = [place for place, _ in rows]
+    owned = {owner: place for place, owner in rows if owner is not None}
+    parents = {place.id: place.parent_id for place in places}
+    enclosing = {place.id: owner for owner, place in owned.items()}
+    # Unowned shelves and boxes contribute to the path, not a new item level.
+    for place in places:
+        cursor = place.id
+        seen: set[uuid.UUID] = set()
+        while cursor is not None and cursor not in seen:
+            if cursor in enclosing:
+                enclosing[place.id] = enclosing[cursor]
+                break
+            seen.add(cursor)
+            cursor = parents.get(cursor)
+    return places, owned, enclosing
 
 
 def owned_location(

@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AddItemsProvider } from "@/components/add-items";
 import { api } from "@/lib/api";
+import { answerOffline } from "@/lib/offline/resolver";
+import { testCopy, testItem } from "@/lib/offline/test-copy";
 import { useCategories, useItems, useItemsByIds, useLocations, useTags } from "@/lib/queries";
 import { recordItemOpened } from "@/lib/recent-items";
 import type {
@@ -235,6 +237,60 @@ beforeEach(() => {
 });
 
 describe("ItemsPage bulk organisation", () => {
+  it("loads only open levels and restores nested selections without promoting a recent child", async () => {
+    const queries = await vi.importActual<typeof import("@/lib/queries")>("@/lib/queries");
+    vi.mocked(useItems).mockImplementation(queries.useItems);
+    vi.mocked(useItemsByIds).mockImplementation(queries.useItemsByIds);
+    const copy = testCopy();
+    const garage = { id: "garage", name: "Garage" };
+    const [shelf, box] = copy.snapshot.locations.items;
+    const tools = testItem("tools", "Toolbox", { room: garage });
+    const inner = testItem("case", "Bit case", { room: garage, location: shelf! });
+    copy.snapshot.locations.items = [
+      { ...shelf!, owner_item: tools },
+      { ...box!, owner_item: inner },
+    ];
+    copy.snapshot.items[0]!.description = "Camera repair kit";
+    copy.snapshot.items.push(tools, inner, testItem("unplaced", "Unplaced"));
+    const requests: string[] = [];
+    const get = vi.spyOn(api, "get").mockImplementation(async (path) => {
+      requests.push(path);
+      return answerOffline(copy, path);
+    });
+    recordItemOpened({ userId: "user-1", householdId: "house-1" }, "drill", Date.UTC(2026, 11, 1));
+    try {
+      const first = renderPage();
+      const toggle = await screen.findByRole("button", { name: /Toolbox.*Garage/ });
+      expect(screen.getByText("Unplaced")).toBeVisible();
+      expect(screen.queryByText("Cordless drill")).toBeNull();
+      expect(requests.filter((path) => path.startsWith("/items?")).every((path) =>
+        path.includes("item_parent=root"))).toBe(true);
+      await userEvent.click(toggle);
+      await userEvent.click(await screen.findByRole("button", { name: /Bit case.*Garage/ }));
+      expect(await screen.findByText("Cordless drill")).toBeVisible();
+      expect(screen.getAllByText("Cordless drill")).toHaveLength(1);
+      expect(screen.getByRole("link", { name: "Details for Bit case" })).toHaveAttribute(
+        "href", "/items/case?from=%2Fitems&from_label=Items",
+      );
+      await selectItem("Cordless drill");
+      first.unmount();
+      renderPage();
+      expect(await screen.findByLabelText("Select Cordless drill")).toBeChecked();
+      await userEvent.click(screen.getByRole("button", { name: /Toolbox.*Garage/ }));
+      expect(screen.queryByText("Cordless drill")).toBeNull();
+      expect(screen.queryByRole("region", { name: "Selected items" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Change search query" }));
+      const match = await screen.findByRole("link", { name: /Cordless drill/ });
+      expect(match).toHaveTextContent("Garage / Top shelf / BOX-001 · Tools");
+      expect(screen.queryByRole("button", { name: /Toolbox/ })).toBeNull();
+      expect(requests.find((path) => path.includes("q=cam"))).not.toContain("item_parent=");
+    } finally {
+      get.mockRestore();
+      vi.mocked(useItems).mockReset();
+      vi.mocked(useItemsByIds).mockReset();
+    }
+  });
+
   it("defers collapsed filter options and never requests unscoped locations", async () => {
     renderPage();
     expect(useLocations).toHaveBeenNthCalledWith(1, undefined, false);

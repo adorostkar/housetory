@@ -242,6 +242,7 @@ class ItemSummary(ItemSummaryBase):
 
 class ItemListEntry(ItemSummaryBase):
     purchase: PurchaseBrief | None
+    owned_location: LocationBrief | None = None
 
 
 class ItemDetail(ItemSummary):

@@ -38,7 +38,7 @@ import {
   type PlaceTransferSource,
 } from "@/components/place-transfer-dialog";
 import { RoomDialog } from "@/components/room-dialog";
-import { RoomInventory, roomInventory, useRoomExpansion } from "@/components/room-inventory";
+import { InventoryTree, roomInventory, useInventoryExpansion } from "@/components/room-inventory";
 import { RoomPropertyMoveDialog } from "@/components/room-property-move-dialog";
 import { StocktakeEntry } from "@/components/stocktake-entry";
 import { useItemsView } from "@/components/view-toggle";
@@ -87,7 +87,7 @@ function RoomDetail({ roomId }: { roomId: string }) {
   const invalidate = useInvalidateInventory();
   const roomsQuery = useRooms();
   const locationsQuery = useLocations();
-  const { expanded, toggle } = useRoomExpansion(roomId);
+  const { expanded, toggle } = useInventoryExpansion(`housetory:room-expanded:${roomId}`);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedLocationId = searchParams.get("location_id");
   const scope = searchParams.get("scope") === "direct" ? "direct" : "nested";
@@ -617,7 +617,7 @@ function RoomDetail({ roomId }: { roomId: string }) {
           />
         ) : (
           <>
-            <RoomInventory
+            <InventoryTree
               root={root}
               rooms={rooms}
               locations={allLocations}
@@ -625,8 +625,7 @@ function RoomDetail({ roomId }: { roomId: string }) {
               view={view}
               selection={selection}
               toggle={toggle}
-              search={Boolean(qParam)}
-              focused={Boolean(selectedLocation)}
+              mode={qParam ? "search" : selectedLocation ? "focused" : "room"}
             />
             {canWrite && items.length === 0 && (
               <Button className="mt-3" onClick={() => openAddItems(addItemsContext)}>

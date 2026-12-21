@@ -39,7 +39,7 @@ from ...services import items as item_service
 from ...services import lending, storage, storage_items
 from ...services import properties as property_service
 from ...services.container_serializers import location_path_map
-from ...services.containers import location_breadcrumb
+from ...services.containers import location_breadcrumb, location_brief
 from ...services.hierarchy import descendant_ids
 from ...services.purchase_info import purchase_info_filter_clause
 from ...services.serializers import (
@@ -127,6 +127,7 @@ def list_items(
     tag_id: uuid.UUID | None = None,
     purchase_info: PurchaseInfoFilter | None = None,
     ids: Annotated[list[uuid.UUID] | None, Query(max_length=100)] = None,
+    item_parent: Literal["root"] | uuid.UUID | None = None,
     include_descendants: bool = False,
     include_archived: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
@@ -141,6 +142,20 @@ def list_items(
     conditions = [Item.household_id == auth.household.id]
     if not include_archived:
         conditions.append(Item.is_archived.is_(False))
+    places = None
+    owned = {}
+    if item_parent is not None:
+        places, owned, enclosing = storage_items.item_browse_places(db, auth.household.id)
+        if item_parent == "root":
+            conditions.append(
+                or_(
+                    Item.storage_location_id.is_(None),
+                    Item.storage_location_id.not_in(list(enclosing)),
+                )
+            )
+        else:
+            contents = [key for key, owner in enclosing.items() if owner == item_parent]
+            conditions.append(Item.storage_location_id.in_(contents))
     if property_id is not None:
         property_service.get_property(db, auth.household.id, property_id)
         conditions.append(
@@ -273,7 +288,9 @@ def list_items(
     ).all()
     location_ids = {item.storage_location_id for item in items if item.storage_location_id}
     path_map = (
-        location_path_map(db, auth.household.id, requested_ids=location_ids) if location_ids else {}
+        location_path_map(db, auth.household.id, locations=places, requested_ids=location_ids)
+        if location_ids
+        else {}
     )
     loan_quantities = lending.loan_quantities_for_items(
         db, auth.household.id, [item.id for item in items]
@@ -300,7 +317,12 @@ def list_items(
                 purchase_item_count=purchase_counts.get(item.purchase_id, 0),
                 on_loan_quantity=loan_quantities.get(item.id, 0),
                 with_container=carried.get(item.id),
-            ).model_copy(update={"location_path": path_map.get(item.storage_location_id, [])})
+            ).model_copy(
+                update={
+                    "location_path": path_map.get(item.storage_location_id, []),
+                    "owned_location": location_brief(owned[item.id]) if item.id in owned else None,
+                }
+            )
             for item in items
         ]
         return ItemSummaryList(items=entries, total=total, limit=limit, offset=offset)

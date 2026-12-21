@@ -23,8 +23,13 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { FirstRunChecklist } from "@/components/first-run-checklist";
-import { ItemCard, ItemRow } from "@/components/item-card";
 import { RoomDialog } from "@/components/room-dialog";
+import {
+  InventoryTree,
+  itemInventory,
+  openOwners,
+  useInventoryExpansion,
+} from "@/components/room-inventory";
 import { useItemsView, ViewToggle } from "@/components/view-toggle";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +41,7 @@ import {
   useCanWrite,
   useCaptureReviews,
   useCategories,
+  useItemContents,
   useItems,
   useItemsByIds,
   useLocations,
@@ -132,7 +138,13 @@ export function ItemsPage() {
   const categoriesQuery = useCategories(filterOptionsVisible || Boolean(categoryFilter));
   const tagsQuery = useTags(filterOptionsVisible || Boolean(tagFilter));
 
+  // A match must be reachable even if its container doesn't match.
+  const hasFilters = Boolean(
+    qParam || propertyId || roomFilter || locationFilter || categoryFilter || tagFilter || purchaseInfo || archived,
+  );
+  const { expanded, toggle } = useInventoryExpansion(`housetory:items-expanded:${userId}:${householdId}`);
   const filters = {
+    item_parent: hasFilters ? undefined : "root",
     q: qParam || undefined,
     property_id: propertyId || undefined,
     room_id: roomFilter || undefined,
@@ -149,7 +161,8 @@ export function ItemsPage() {
     () => itemsQuery.data?.pages.flatMap((page) => page.items) ?? [],
     [itemsQuery.data],
   );
-  const total = itemsQuery.data?.pages[0]?.total ?? 0;
+  const pageTotal = itemsQuery.data?.pages[0]?.total ?? 0;
+  const total = hasFilters ? pageTotal : overview.data?.item_count ?? pageTotal;
   const filterSignature = JSON.stringify([
     qParam,
     propertyId,
@@ -183,7 +196,7 @@ export function ItemsPage() {
   const recentIds = useMemo(() => Object.keys(openedAt).sort(), [openedAt]);
   const recentQuery = useItemsByIds(filters, recentIds, recentOrder);
   const hasNextPage = Boolean(itemsQuery.hasNextPage);
-  const items = useMemo(
+  const roots = useMemo(
     () =>
       recentOrder && recentQuery.data
         ? mergeRecentItems(loaded, recentQuery.data.items, openedAt, hasNextPage)
@@ -193,8 +206,11 @@ export function ItemsPage() {
   // Both lists are needed before the first paint, or rows would jump into place.
   const listPending =
     itemsQuery.isPending || (recentOrder && recentIds.length > 0 && recentQuery.isPending);
+  const contents = useItemContents(hasFilters ? [] : openOwners(roots, expanded), filters.sort);
+  const { root, visible: items, pending } = itemInventory(roots, contents, openedAt);
   const selection = useBulkSelection({
     items,
+    pending: pending || listPending,
     enabled: canWrite,
     scopeKey: filterSignature,
     onRequest: true,
@@ -203,17 +219,7 @@ export function ItemsPage() {
     selection.selectedItems.map((item) => ({ kind: "item", id: item.id, name: item.name })),
   );
   const origin = itemOrigin(`${location.pathname}${location.search}`, "Items");
-  useRestoreListScroll(items.length > 0, origin);
-  const hasFilters = Boolean(
-    qParam ||
-      propertyId ||
-      roomFilter ||
-      locationFilter ||
-      categoryFilter ||
-      tagFilter ||
-      purchaseInfo ||
-      archived,
-  );
+  useRestoreListScroll(items.length > 0 && !listPending && !pending, origin);
 
   const roomOptions = flattenRoomTree(roomsQuery.data?.items ?? []);
   const locationOptions = flattenLocations(locationsQuery.data?.items ?? []);
@@ -661,6 +667,7 @@ export function ItemsPage() {
             selection={selection}
             showing={items.length}
             total={total}
+            visibleOnly={roots.some((item) => item.owned_location)}
           />
         </div>
       )}
@@ -710,29 +717,14 @@ export function ItemsPage() {
         )
       ) : (
         <>
-          {view === "grid" ? (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3.5 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] sm:gap-4">
-              {items.map((item) => (
-                <ItemCard
-                  key={item.id}
-                  item={item}
-                  selection={selection.itemSelection(item)}
-                  origin={origin}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="surface divide-y divide-border/60 overflow-hidden p-1">
-              {items.map((item) => (
-                <ItemRow
-                  key={item.id}
-                  item={item}
-                  selection={selection.itemSelection(item)}
-                  origin={origin}
-                />
-              ))}
-            </div>
-          )}
+          <InventoryTree
+            mode="items"
+            root={root}
+            origin={origin}
+            view={view}
+            selection={selection}
+            toggle={toggle}
+          />
           <div className="mt-8 flex flex-col items-center gap-3">
             <p className="text-2xs text-muted-foreground">
               Showing {items.length} of {total}
