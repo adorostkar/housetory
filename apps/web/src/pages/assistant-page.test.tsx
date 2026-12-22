@@ -279,6 +279,36 @@ beforeEach(() => {
 });
 
 describe("AssistantPage", () => {
+  it("links the located item and carrier without treating separate loans or take-outs as contents", async () => {
+    const query = "Where are the cables?";
+    const cable = { type: "item", id: "cable", title: "USB cables", url: "/items/cable" };
+    vi.mocked(createToolRun).mockResolvedValue({
+      id: "location", parent_id: null, household_id: "home", property_id: null,
+      query, state: "completed", generation: 1, message: "Your cables are in three places.",
+      model_calls: 3, max_model_calls: 8, can_retry: false, worker_available: null,
+      steps: [{
+        call: { name: "search_items", arguments: {} },
+        result: { summary: "Matches", references: [cable, { ...cable, id: "other", title: "Cable ties" }] },
+      }, {
+        call: { name: "locate_item", arguments: { item_id: cable.id } },
+        result: { summary: "Located", references: [cable], facts: { whereabouts: {
+          item_id: cable.id, owned_quantity: 4, at_home_quantity: 0, home_path: "Old shelf",
+          with_container: { item_id: "case", location_id: "storage", name: "Case", quantity: 2,
+            actor_name: "Pat", whereabouts: "Office" },
+          take_outs: [{ quantity: 1, actor_name: "Pat", whereabouts: "Car" }],
+          on_loan_quantity: 1, loans: [{ borrower_name: "Sam", outstanding_quantity: 1 }],
+        } } },
+      }],
+    });
+    renderPage("/assistant", { id: "where", text: query });
+    expect(await screen.findByText("2 × Office → Case")).toBeVisible();
+    expect(screen.getByText("1 × Car")).toBeVisible();
+    expect(screen.getByText("1 × On loan to Sam")).toBeVisible();
+    expect(screen.queryByText(/Old shelf/)).toBeNull();
+    expect(screen.getByRole("link", { name: "View item" })).toHaveAttribute("href", "/items/cable?household_id=home");
+    expect(screen.getByRole("link", { name: "View case" })).toHaveAttribute("href", "/items/case?household_id=home");
+  });
+
   it("reopens a prepared action from the proposal itself when its conversation is not loaded", async () => {
     const proposal = {
       id: "old-proposal", kind: "edit_item", state: "ready", scope_label: "Home",
@@ -300,7 +330,7 @@ describe("AssistantPage", () => {
     expect(card).toHaveTextContent("Heavy drill");
     expect(createToolRun).not.toHaveBeenCalled();
     expect(api.post).not.toHaveBeenCalled();
-    await userEvent.click(within(card).getByRole("button", { name: "Apply" }));
+    await userEvent.click(within(card).getByRole("button", { name: "Rename" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(
       "/assistant/actions/proposals/old-proposal/apply",
       { request_id: "old-proposal" }, expect.anything(),
@@ -658,8 +688,9 @@ describe("AssistantPage", () => {
     renderPage("/assistant", { id: "tools-header", text: toolRun.query });
     expect(await screen.findByText("The drill is in Workshop.")).toBeVisible();
     expect(createToolRun).toHaveBeenCalledWith(
-      expect.not.objectContaining({ parent_id: expect.anything() }), expect.any(AbortSignal),
+      expect.objectContaining({ require_review: true }), expect.any(AbortSignal),
     );
+    expect(vi.mocked(createToolRun).mock.calls[0]?.[0]).not.toHaveProperty("parent_id");
     expect(api.post).not.toHaveBeenCalled();
     expect(createToolRun).toHaveBeenCalledWith(
       expect.not.objectContaining({ capture_context: expect.anything() }), expect.any(AbortSignal),

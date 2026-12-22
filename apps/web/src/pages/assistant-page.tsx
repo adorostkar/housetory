@@ -7,7 +7,6 @@ import {
   HandCoins,
   Info,
   Loader2,
-  MapPin,
   Mic,
   FileText,
   Paperclip,
@@ -21,6 +20,7 @@ import { toast } from "sonner";
 
 import { AnswerText } from "@/components/answer-text";
 import { AssistantActionResult } from "@/components/assistant-action-result";
+import { AssistantItem } from "@/components/assistant-item";
 import { AssistantToolStatus } from "@/components/assistant-tool-status";
 import { InventoryReview } from "@/components/inventory-review";
 import { CONDITIONS } from "@/components/item-form-sections";
@@ -35,14 +35,14 @@ import { useAiStatus, useCanWrite, useInvalidateInventory, useRecognition, useSe
 import { followUpSuggestions } from "@/lib/assistant-followups";
 import { useSearchSession } from "@/lib/search-session";
 import { ITEM_EDIT_FIELDS, useAssistantConversation, useAssistantScope, type AssistantActionProposal, type AssistantCaptureState } from "@/lib/assistant-conversation";
-import { CONTINUE_REQUEST, ITEM_IMAGE_PROPOSAL_KIND, MANUAL_PROPOSAL_KINDS } from "@/lib/assistant-tools";
+import { CONTINUE_REQUEST, isRename, ITEM_IMAGE_PROPOSAL_KIND, MANUAL_PROPOSAL_KINDS } from "@/lib/assistant-tools";
 import { useAssistantPageContext } from "@/lib/assistant-page-context";
 import { AssistantDocumentSlot, AssistantImportSlot, AssistantPhotoSlot, useAssistantDocuments, useRelayBarEditorToReviews } from "@/lib/assistant-documents";
 import { useSpeechDictation } from "@/lib/use-speech-dictation";
 import type { SearchQueryResponse } from "@/lib/types";
 import type { AiRecognition, DocumentRecord } from "@/lib/types";
 import { borrowedLocationPrefix, borrowedPlaceLabel } from "@/lib/borrowed";
-import { CONDITION_LABELS, cn, itemContainer, locationLabel } from "@/lib/utils";
+import { availableUnits, carriedUnits, CONDITION_LABELS, cn, itemContainer, locationLabel } from "@/lib/utils";
 import { DOCUMENT_FILE_ACCEPT, documentFileError, documentFileType, documentUploadFile } from "@/lib/document-files";
 
 const SUGGESTIONS = [
@@ -92,6 +92,51 @@ function CaptureContent({ capture }: { capture: AssistantCaptureState }) {
 
 function AssistantHeader({ container, children }: React.PropsWithChildren<{ container?: HTMLElement | null }>) {
   return container ? createPortal(children, container) : children;
+}
+
+type ItemField = typeof ITEM_EDIT_FIELDS[number]["key"];
+
+function ItemProposalFields({ proposal, draft, onChange }: {
+  proposal: AssistantActionProposal;
+  draft: Record<ItemField, string>;
+  onChange: (field: ItemField, value: string) => void;
+}) {
+  const proposed = ITEM_EDIT_FIELDS.filter(({ key }) => Object.hasOwn(proposal.changes, key));
+  const other = ITEM_EDIT_FIELDS.filter(({ key }) => !Object.hasOwn(proposal.changes, key));
+  const fieldInput = (field: typeof ITEM_EDIT_FIELDS[number]) => {
+    const props = {
+      className: "mt-1 w-full rounded-md border border-border bg-background p-2",
+      value: draft[field.key],
+      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+        onChange(field.key, event.target.value),
+    };
+    return (
+      <label key={field.key} className="block w-full text-sm">
+        {field.label}
+        {field.key === "condition" ? (
+          <select {...props}>
+            <option value="" disabled>Choose condition</option>
+            {CONDITIONS.map((condition) => <option key={condition} value={condition}>{CONDITION_LABELS[condition]}</option>)}
+          </select>
+        ) : field.key === "quantity" ? (
+          <input {...props} type="number" min={0} max={1000000} />
+        ) : (
+          <input {...props} type="text" maxLength={field.maxLength} />
+        )}
+      </label>
+    );
+  };
+  return (
+    <>
+      {proposed.map(fieldInput)}
+      {other.length > 0 && (
+        <details className="w-full space-y-2">
+          <summary className="cursor-pointer py-2 text-xs coarse:min-h-11">Edit other fields</summary>
+          {other.map(fieldInput)}
+        </details>
+      )}
+    </>
+  );
 }
 
 export function AssistantPage({
@@ -576,7 +621,7 @@ export function AssistantPage({
         <div className="relative flex flex-wrap items-center gap-1">
           {!embedded && <h1 className="text-sm font-medium">Assistant</h1>}
           {/* The scope takes a line of its own when the sheet is too narrow for it and the buttons. */}
-          <div className="min-w-0 flex-1 basis-28 [&_select]:min-h-11 [&_select]:min-w-0 [&_select]:truncate"><SearchScopeControl scope={scope} compact /></div>
+          <div className="min-w-0 flex-1 basis-24 [&_select]:min-h-11 [&_select]:min-w-0 [&_select]:truncate"><SearchScopeControl scope={scope} compact /></div>
             <Button
               type="button"
               variant="ghost"
@@ -587,28 +632,6 @@ export function AssistantPage({
             >
               <RotateCcw />
             </Button>
-          {pageReferences.length > 0 && (
-            <div className="order-last flex min-w-0 max-w-full items-center gap-1 rounded-full border border-border px-2 py-1 text-xs" aria-label="Current assistant context">
-              <span className="min-w-0 truncate">
-                {pageReferences.length === 1 && pageReferences[0]
-                  ? `${pageReferences[0].kind}: ${pageReferences[0].name}`
-                  : `Selection: ${pageReferences.length} items`}
-              </span>
-              {pageReferences.length > 1 && (
-                <details className="relative shrink-0">
-                  <summary className="cursor-pointer underline underline-offset-2">View</summary>
-                  <ul className="surface absolute left-0 top-full z-40 mt-1 max-h-32 w-56 overflow-y-auto p-2 text-xs shadow-lg">
-                    {pageReferences.map((ref) => (
-                      <li key={`${ref.kind}:${ref.id}`} className="break-words py-1">{ref.name}</li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-              <button type="button" className="shrink-0 rounded px-1" onClick={() => setPageReferences([])} aria-label="Clear assistant context">
-                ×
-              </button>
-            </div>
-          )}
           <Button
             type="button"
             variant="ghost"
@@ -747,14 +770,29 @@ export function AssistantPage({
                       <CaptureContent capture={message.capture} />
                     </div>
                   ) : message.action ? (
-                    <div className="surface space-y-3 p-5" aria-label="Action review"
+                    <div className="surface space-y-3 p-4 [overflow-wrap:anywhere]" aria-label="Action review"
                       data-capture-id={message.action.proposal.id}>
-                      <p dir="auto" className="text-sm">{message.text}</p>
-                      <p className="break-words text-xs text-muted-foreground">
-                        Scope: {message.action.proposal.scope_label}
-                      </p>
+                      {(!message.action.result || message.action.proposal.applied_directly) && (
+                        <p dir="auto" className="text-sm">
+                          {!message.action.result && isRename(message.action.proposal) ? "Rename this item?" : message.text}
+                        </p>
+                      )}
+                      {(!isRename(message.action.proposal) || multipleHouseholds || selection.propertyId) && (
+                        <p className="break-words text-xs text-muted-foreground">
+                          Scope: {message.action.proposal.scope_label}
+                        </p>
+                      )}
                       <div className="space-y-1">
-                        {message.action.proposal.targets.map((target) => (
+                        {isRename(message.action.proposal) && message.action.proposal.targets[0] ? (
+                          <p className="flex flex-wrap items-baseline gap-2 text-sm">
+                            <Link className="text-muted-foreground underline underline-offset-4"
+                              to={withHousehold(`/items/${message.action.proposal.targets[0].id}`, selection.householdId || undefined)}>
+                              {String(message.action.proposal.before.name ?? message.action.proposal.targets[0].name)}
+                            </Link>
+                            <span aria-label="to">→</span>
+                            <strong>{String(message.action.proposal.changes.name)}</strong>
+                          </p>
+                        ) : message.action.proposal.targets.map((target) => (
                           <p key={target.id} className="break-words text-sm font-medium">
                             {message.action!.proposal.kind === "borrow" ? target.name :
                               <Link className="underline underline-offset-4" to={withHousehold(
@@ -766,7 +804,7 @@ export function AssistantPage({
                         {message.action.proposal.destination && (
                           <p className="break-words text-sm">{message.action.proposal.destination.name}</p>
                         )}
-                        {message.action.proposal.kind === "edit_item" && (
+                        {message.action.proposal.kind === "edit_item" && !isRename(message.action.proposal) && (
                           <>
                             <dl className="space-y-1 text-sm">
                               {ITEM_EDIT_FIELDS.filter(({ key }) => Object.hasOwn(message.action!.proposal.changes, key)).map(({ key, label }) => (
@@ -961,38 +999,15 @@ export function AssistantPage({
                           ) : message.action.proposal.kind === "edit_item" ? (
                             message.action.editing && message.action.itemDraft ? (
                               <>
-                                {ITEM_EDIT_FIELDS.map((field) => (
-                                  <label key={field.key} className="w-full text-sm">
-                                    {field.label}
-                                    {field.key === "condition" ? (
-                                      <select
-                                        className="mt-1 w-full rounded-md border border-border bg-background p-2"
-                                        value={message.action!.itemDraft!.condition}
-                                        onChange={(event) => message.action && setItemField(message.action.proposal.id, "condition", event.target.value)}
-                                      >
-                                        <option value="" disabled>Choose condition</option>
-                                        {CONDITIONS.map((condition) => <option key={condition} value={condition}>{CONDITION_LABELS[condition]}</option>)}
-                                      </select>
-                                    ) : (
-                                      <input
-                                        type={field.key === "quantity" ? "number" : "text"}
-                                        min={field.key === "quantity" ? 0 : undefined}
-                                        max={field.key === "quantity" ? 1000000 : undefined}
-                                        maxLength={"maxLength" in field ? field.maxLength : undefined}
-                                        className="mt-1 w-full rounded-md border border-border bg-background p-2"
-                                        value={message.action!.itemDraft![field.key]}
-                                        onChange={(event) => message.action && setItemField(message.action.proposal.id, field.key, event.target.value)}
-                                      />
-                                    )}
-                                  </label>
-                                ))}
+                                <ItemProposalFields proposal={message.action.proposal} draft={message.action.itemDraft}
+                                  onChange={(field, value) => message.action && setItemField(message.action.proposal.id, field, value)} />
                                 <Button type="button" disabled={message.action.pending || !message.action.itemDraft.name.trim()} onClick={() => message.action && saveName(message.action.proposal.id)}>
-                                  Save change
+                                  Update proposal
                                 </Button>
                               </>
                             ) : (
                               <Button type="button" variant="outline" disabled={message.action.pending || Boolean(message.action.conflict)} onClick={() => message.action && editName(message.action.proposal.id)}>
-                                Edit change
+                                Edit
                               </Button>
                             )
                           ) : MANUAL_PROPOSAL_KINDS.has(message.action.proposal.kind)
@@ -1045,6 +1060,7 @@ export function AssistantPage({
                           )}
                           <Button
                             type="button"
+                            className={message.action.proposal.kind === "edit_item" && !message.action.editing ? "order-first" : undefined}
                             disabled={message.action.pending || message.action.editing || Boolean(message.action.conflict)
                               // A picture is applied only after it was really shown here.
                               || (message.action.proposal.kind === ITEM_IMAGE_PROPOSAL_KIND
@@ -1061,7 +1077,7 @@ export function AssistantPage({
                               );
                             }}
                           >
-                            Apply
+                            {isRename(message.action.proposal) ? "Rename" : "Apply"}
                           </Button>
                           <Button
                             type="button"
@@ -1069,7 +1085,7 @@ export function AssistantPage({
                             disabled={message.action.pending}
                             onClick={() => message.action && cancelAction(message.action.proposal.id)}
                           >
-                            Cancel proposal
+                            {message.action.proposal.kind === "edit_item" ? "Cancel" : "Cancel proposal"}
                           </Button>
                         </div>
                       )}
@@ -1152,6 +1168,23 @@ export function AssistantPage({
             </div>
           )}
           <section className="surface bg-card/95 p-2.5 shadow-lg sm:p-3 [[data-keyboard-tiny]_&]:p-1 [[data-keyboard-tiny]_&]:sm:p-1">
+            {pageReferences.length > 0 && (
+              <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground [[data-keyboard-tiny]_&]:hidden" aria-label="Current assistant context">
+                <details className="relative min-w-0">
+                  <summary className="cursor-pointer truncate coarse:min-h-11 coarse:leading-[2.75rem]">
+                    {pageReferences.length === 1 ? "Using this page" : `Selection: ${pageReferences.length} items`} <span className="underline">View</span>
+                  </summary>
+                  <ul className="surface absolute bottom-full left-0 z-40 mb-1 max-h-32 w-56 overflow-y-auto p-2 shadow-lg">
+                    {pageReferences.map((ref) => (
+                      <li key={`${ref.kind}:${ref.id}`} className="break-words py-1">{ref.kind}: <span>{ref.name}</span></li>
+                    ))}
+                  </ul>
+                </details>
+                <button type="button" className="shrink-0 rounded px-2 py-1 coarse:size-11" onClick={() => setPageReferences([])} aria-label="Clear assistant context">
+                  ×
+                </button>
+              </div>
+            )}
             {localSearchMode && (
               <p role="note" aria-label="Local search mode" className="mb-2 break-words text-xs text-muted-foreground [[data-keyboard=short]_&]:hidden">
                 <span className="font-medium text-foreground">Local search mode.</span>{" "}
@@ -1586,7 +1619,7 @@ function AssistantAnswer({
         </div>
       )}
       {response && response.items.length > 0 && (
-        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        <div className="mt-4 grid gap-2">
           {response.items.slice(0, 8).map((item) => {
             const container = itemContainer(item);
             const place =
@@ -1604,23 +1637,16 @@ function AssistantAnswer({
                 .filter(Boolean)
                 .join(" / ") || "No place recorded";
             return (
-              <Link
+              <AssistantItem
                 key={item.id}
-                to={withHousehold(`/items/${item.id}`, item.household?.id)}
-                className="flex items-center gap-2 rounded-xl border border-border/60 px-3 py-2 text-xs transition-colors hover:bg-secondary/40"
-              >
-                <MapPin className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate">{item.name}</span>
-                  <span className="block truncate text-2xs text-muted-foreground">
-                    {place}
-                    {item.on_loan_quantity
-                      ? ` · ${item.on_loan_quantity} on loan`
-                      : ""}
-                  </span>
-                </span>
-                <ArrowUpRight className="size-3 shrink-0 text-muted-foreground" />
-              </Link>
+                id={item.id} name={item.name} householdId={item.household?.id}
+                where={{
+                  item_id: item.id, owned_quantity: item.quantity, home_path: place,
+                  at_home_quantity: availableUnits(item) - carriedUnits(item),
+                  with_container: item.with_container, take_outs: item.take_outs ?? [],
+                  on_loan_quantity: item.on_loan_quantity ?? 0, loans: [],
+                }}
+              />
             );
           })}
         </div>

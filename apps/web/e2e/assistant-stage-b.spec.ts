@@ -284,16 +284,16 @@ test("item rename is reviewed and editable before applying", async ({ page }) =>
   const dialog = await openAssistant(page);
   await dialog.getByRole("textbox", { name: "Ask the Housetory assistant" }).fill("Rename Drill to Cordless drill");
   await dialog.getByRole("button", { name: "Send question" }).click();
-  await expect(dialog.getByText("Review the change below, then Apply to save it.")).toBeVisible();
+  await expect(dialog.getByText("Rename this item?")).toBeVisible();
   await expect(dialog.getByText("Cordless drill", { exact: true })).toBeVisible();
-  await expect(dialog.getByRole("link", { name: "Open full item editor" }))
-    .toHaveAttribute("href", "/items/00000000-0000-0000-0000-000000000010/edit");
-  await dialog.getByRole("button", { name: "Edit change" }).click();
+  await dialog.getByRole("button", { name: "Edit", exact: true }).click();
   await dialog.getByRole("textbox", { name: "New name" }).fill("New drill");
+  await expect(dialog.getByRole("textbox", { name: "Description" })).toBeHidden();
+  await dialog.getByText("Edit other fields").click();
   await dialog.getByRole("textbox", { name: "Brand" }).fill("Bosch");
   await dialog.getByRole("spinbutton", { name: "Quantity" }).fill("2");
   await dialog.getByLabel("Condition").selectOption("fair");
-  await dialog.getByRole("button", { name: "Save change" }).click();
+  await dialog.getByRole("button", { name: "Update proposal" }).click();
   await expect(dialog.getByText("New drill", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Bosch", { exact: true })).toBeVisible();
   await expect(dialog.getByText("fair", { exact: true })).toBeVisible();
@@ -629,9 +629,7 @@ test("assistant retains a selected household scope when reopened over scoped pag
   await trigger.click();
   await expect(scope).toHaveValue(`household:${secondHousehold}`);
   await expect(input).toHaveValue("Draft for home B");
-  // There is no separate assistant page any more. The same panel grows to full height
-  // and keeps the scope and the draft.
-  await dialog.getByRole("button", { name: "Make the assistant full height" }).click();
+  await dialog.getByRole("button", { name: /Make the assistant (wider|full height)/ }).click();
   await expect(dialog.getByRole("button", { name: "Make the assistant smaller" })).toBeVisible();
   await expect(page).toHaveURL(/\/loans#assistant$/);
   await expect(scope).toHaveValue(`household:${secondHousehold}`);
@@ -690,8 +688,7 @@ test("property scope and in-flight response survive reopening and full-page hand
   await expect(scope).toHaveValue(`household:${secondHousehold}|property:${propertyB}`);
   await expect(input).toHaveValue("Unsent property B draft");
   await expect(dialog.getByRole("button", { name: "Send question" })).toBeDisabled();
-  // The panel grows to full height in place: there is no separate assistant page.
-  await dialog.getByRole("button", { name: "Make the assistant full height" }).click();
+  await dialog.getByRole("button", { name: /Make the assistant (wider|full height)/ }).click();
   await expect(dialog.getByRole("button", { name: "Make the assistant smaller" })).toBeVisible();
   const fullScope = scope;
   await expect(fullScope).toHaveValue(`household:${secondHousehold}|property:${propertyB}`);
@@ -718,6 +715,13 @@ for (const width of [390, 1440]) {
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: "Assistant" });
     await expect(dialog).toBeVisible();
+    if (width === 1440) {
+      const assistant = await dialog.boundingBox();
+      const main = await page.getByRole("main").boundingBox();
+      expect(assistant!.x + assistant!.width).toBeCloseTo(width, 0);
+      expect(main!.x + main!.width).toBeLessThanOrEqual(assistant!.x + 1);
+      await expect(page.getByRole("navigation", { name: "Rooms" })).toBeVisible();
+    }
     expect(await page.evaluate(() => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName ?? ""))).toBe(false);
     const input = dialog.getByRole("textbox", { name: "Ask the Housetory assistant" });
     if (width === 390) {
@@ -738,8 +742,7 @@ for (const width of [390, 1440]) {
     await trigger.click();
     await expect(input).toHaveValue("A draft for later");
     await expect(dialog.getByText("Synthetic answer from local records.")).toBeVisible();
-    // Full height is the same panel made taller. Nothing in it is lost.
-    await dialog.getByRole("button", { name: "Make the assistant full height" }).click();
+    await dialog.getByRole("button", { name: width === 390 ? "Make the assistant full height" : "Make the assistant wider" }).click();
     await expect(dialog.getByRole("button", { name: "Make the assistant smaller" })).toBeVisible();
     await expect(input).toHaveValue("A draft for later");
     await expect(dialog.getByText("Synthetic answer from local records.")).toBeVisible();
@@ -794,7 +797,7 @@ for (const width of [390, 1440]) {
     await page.screenshot({
       path: `../../docs/assistant-stage-b-${width === 390 ? "mobile" : "desktop"}.png`,
     });
-    await dialog.getByRole("button", { name: "Make the assistant full height" }).click();
+    await dialog.getByRole("button", { name: /Make the assistant (wider|full height)/ }).click();
     await expect(dialog.getByLabel("Current assistant context")).toContainText("Selection: 2 items");
     await dialog.getByRole("button", { name: "Clear assistant context" }).click();
     await expect(dialog.getByLabel("Current assistant context")).toHaveCount(0);

@@ -156,6 +156,8 @@ def direct_denial(
         return "This kind of change is always reviewed before it is saved."
     if auth.role not in {"owner", "member"}:
         return "This household is read-only for your account."
+    if run.data["request"].get("require_review"):
+        return "This conversation requires confirmation before saving changes."
     if basis != "user_stated":
         return "The change was worked out by the assistant, not stated by the user."
     if read_untrusted_text(conversation_steps(db, run), untrusted_tools):

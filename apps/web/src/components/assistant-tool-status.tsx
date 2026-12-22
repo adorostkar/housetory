@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { AnswerText } from "@/components/answer-text";
+import { AssistantItem } from "@/components/assistant-item";
 import { InventoryReview } from "@/components/inventory-review";
 import { api, getApiErrorMessage } from "@/lib/api";
 import {
@@ -59,6 +60,12 @@ export function AssistantToolStatus({ run }: { run: AssistantToolRun }) {
   const hasPreparedWork = run.steps.some((step) =>
     step.result.proposal || startedReview(step) || step.result.capture);
   const hasProposal = run.steps.some((step) => step.result.proposal);
+  const locations = new Map(run.steps.flatMap(({ call, result }) => {
+    const where = call.name === "locate_item" && !result.error && result.facts?.whereabouts;
+    return where ? [[where.item_id, where] as const] : [];
+  }));
+  const items = sourceReferences.filter((ref) => ref.type === "item"
+    && (locations.size ? locations.has(ref.id) : !hasPreparedWork));
   const change = async (action: "cancel" | "retry") => {
     setBusy(true);
     try {
@@ -104,6 +111,11 @@ export function AssistantToolStatus({ run }: { run: AssistantToolRun }) {
           <AnswerText text={assistantAnswerText(run.message, references)} className="break-words" />
         </>
       )}
+      {!active && !run.can_retry && run.answer_kind !== "general" && (!hasPreparedWork || run.answer) &&
+        items.slice(0, 4).map((item) => (
+          <AssistantItem key={item.id} id={item.id} name={item.title}
+            householdId={item.household_id ?? run.household_id} where={locations.get(item.id)} />
+        ))}
       {active && run.worker_available === false && (
         <p className="text-xs text-brass">
           The AI worker is unavailable. Your request is saved; check the worker or use local/manual controls.
@@ -118,10 +130,8 @@ export function AssistantToolStatus({ run }: { run: AssistantToolRun }) {
           to={withHousehold("/items", run.household_id)}>Local inventory controls</Link>}
       </div>}
       {sourceCount > 0 && (
-        // One closed list for everything the answer rests on, so links are not repeated
-        // as separate cards. The links work as before once it is opened.
-        <details className="rounded-md border border-border" aria-label="Sources">
-          <summary className="flex min-h-11 cursor-pointer items-center px-3 text-xs font-medium">
+        <details className="mr-4 inline-block align-top open:block" aria-label="Sources">
+          <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium text-muted-foreground">
             Sources ({sourceCount})
           </summary>
           <div className="space-y-2 border-t border-border px-3 py-2">
@@ -223,7 +233,7 @@ export function AssistantToolStatus({ run }: { run: AssistantToolRun }) {
           </div>
         );
       })}
-      <details className="text-2xs text-muted-foreground">
+      <details className="inline-block max-w-full align-top text-xs text-muted-foreground open:block">
         <summary className="min-h-11 cursor-pointer py-3">Diagnostics</summary>
         {(active || hasPreparedWork || assistantAnswerText(run.message, references) !== run.message) &&
           <p className="whitespace-pre-wrap break-words">{run.message}</p>}

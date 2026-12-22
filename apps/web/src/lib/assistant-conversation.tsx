@@ -475,6 +475,7 @@ function ConversationStore({ children }: { children: React.ReactNode }) {
     });
     const request = {
       query: value,
+      require_review: true,
       ...(selection.householdId ? { household_id: selection.householdId } : {}),
       ...(selection.propertyId ? { property_id: selection.propertyId } : {}),
       ...(!freshTopic && current.toolParentId ? { parent_id: current.toolParentId } : {}),
@@ -827,6 +828,7 @@ function ConversationStore({ children }: { children: React.ReactNode }) {
     }
     const changes: Record<string, string | number | null> = {};
     for (const { key } of ITEM_EDIT_FIELDS) {
+      if (draft[key] === String(action.proposal.before[key] ?? "")) continue;
       const value = key === "quantity" ? Number(draft[key]) : draft[key].trim() || null;
       const before = action.proposal.before[key] ?? null;
       if (value !== before) changes[key] = value;

@@ -1,10 +1,11 @@
 import type { AssistantMessage, AssistantActionProposal } from "@/lib/assistant-conversation";
-import type { ManualCitation, ReviewRun } from "@/lib/types";
+import type { ManualCitation, ReviewRun, WithContainer } from "@/lib/types";
 import { api } from "@/lib/api";
 
 export interface AssistantToolRequest {
   request_id: string;
   query: string;
+  require_review: boolean;
   household_id?: string;
   property_id?: string;
   parent_id?: string;
@@ -69,10 +70,22 @@ export const MANUAL_PROPOSAL_KINDS = new Set(["confirm_manual_identity", "save_m
 export const ITEM_IMAGE_PROPOSAL_KIND = "attach_item_image";
 export const CONTINUE_REQUEST = "Continue.";
 
+export interface ItemWhereabouts {
+  item_id: string;
+  owned_quantity: number;
+  on_loan_quantity: number;
+  at_home_quantity: number;
+  home_path: string | null;
+  with_container?: WithContainer | null;
+  take_outs: { quantity: number; actor_name: string; whereabouts: string | null }[];
+  loans: { borrower_name: string; outstanding_quantity: number }[];
+}
+
 export interface AssistantToolOutput {
   summary: string;
   error?: string | null;
-  references: { id: string; title: string; url: string; household_id?: string | null }[];
+  facts?: { whereabouts?: ItemWhereabouts | null };
+  references: { type?: string; id: string; title: string; url: string; household_id?: string | null }[];
   proposal?: AssistantActionProposal | null;
   capture?: { kind: "items" | "document" | "photo"; id: string } | null;
   review?: ReviewRun | null;
@@ -135,6 +148,11 @@ export function assistantAnswerText(text: string, references: AssistantToolOutpu
     .replace(/\bawaiting_approval\b/g, "ready for review")
     .replace(/\bneeds_attention\b/g, "needs attention")
     .trim();
+}
+
+export function isRename(proposal: AssistantActionProposal) {
+  return proposal.kind === "edit_item" && Object.keys(proposal.changes).length === 1
+    && Object.hasOwn(proposal.changes, "name");
 }
 
 function proposalExplanation(kind: string, proposal?: AssistantActionProposal) {

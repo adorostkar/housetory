@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
  */
 export function BottomBar({
   compact,
+  besideAssistant = false,
   hidden = false,
   railOpen,
   onToggleRail,
@@ -19,6 +20,7 @@ export function BottomBar({
   children,
 }: {
   compact: boolean;
+  besideAssistant?: boolean;
   hidden?: boolean;
   railOpen: boolean;
   onToggleRail: (trigger: HTMLElement) => void;
@@ -50,6 +52,7 @@ export function BottomBar({
           ? "fixed inset-x-0 bottom-[var(--keyboard-inset,0px)] px-2 pt-2"
           : "sticky bottom-[var(--keyboard-inset,0px)] px-12 pb-4 pt-3",
         compact && (keyboardOpen ? "pb-2" : "pb-[max(0.5rem,env(safe-area-inset-bottom))]"),
+        besideAssistant && "max-xl:px-3 max-xl:[&_kbd]:hidden",
         hidden && "hidden",
       )}
     >
@@ -90,6 +93,7 @@ export function BottomBar({
             className={cn(
               "flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-primary text-primary-foreground shadow-lift transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
               compact ? "w-12" : "px-5 text-sm font-medium",
+              besideAssistant && "max-xl:w-12 max-xl:px-0 max-xl:[&_span]:hidden",
             )}
           >
             <Plus aria-hidden="true" className="size-5" strokeWidth={2.2} />

@@ -1085,7 +1085,7 @@ TOOLS = _register(
     ),
     Tool(
         "locate_item",
-        "Resolve current whereabouts and loan state using q or item_id/item_ids.",
+        "Locate by q or item_id/item_ids. Distinguish carried units, separate loans and take-outs.",
         ReadArguments,
         _read(ai_tools.tool_locate_item),
         progress="Finding where it is",

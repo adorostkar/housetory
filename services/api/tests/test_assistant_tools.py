@@ -2043,6 +2043,15 @@ def test_the_server_decides_what_is_applied_and_everything_else_is_one_proposal(
         )
         return run, run["steps"][-1]["result"]
 
+    # The panel asks for a review even when the exact new value was stated.
+    run, result = prepared(
+        "Rename the validation drill to Hammer drill",
+        edit_action(drill, name="Hammer drill"),
+        require_review=True,
+    )
+    assert run["state"] == "awaiting_approval" and result["proposal"]["state"] == "ready"
+    assert item_name(client, drill) == "Validation drill"
+
     # The value is not in the user's own words.
     run, result = prepared(
         "Give the validation drill a better name", edit_action(drill, name="Bosch GSB 18V")

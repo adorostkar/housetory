@@ -260,6 +260,9 @@ def create(db: Session, account: AccountContext, payload: RunRequest) -> Assista
         )
     )
     body = payload.model_dump(mode="json")
+    if not payload.require_review:
+        # Keep request IDs from before the review option replayable.
+        body.pop("require_review")
     if prior:
         if prior.data["request"] != body:
             raise ApiError(

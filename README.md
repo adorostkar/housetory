@@ -362,8 +362,9 @@ Tailscale is optional.
   [`docs/INTELLIGENT_EXTRACTION.md`](docs/INTELLIGENT_EXTRACTION.md).
 - **Unified search and grounded assistant**: one global input in the bottom bar
   (placeholder “Search or ask…”), on phones and on desktop. The robot button
-  in it opens the assistant: a sheet from the bottom on a phone, a box above the
-  bar on desktop. Typing shows cheap direct
+  in it opens the assistant: a sheet from the bottom on a phone, a panel beside
+  the current page on desktop. Item answers link to the item and, when it went
+  out inside another item, to that container. Typing shows cheap direct
   item/container/place matches; Enter submits one flow that resolves direct
   inventory first and automatically uses the configured consented assistant only
   when interpretation or fallback matching is needed. On an item, room, place or
@@ -374,13 +375,10 @@ Tailscale is optional.
   borrow, return, rename, set a field, start a review) need the AI assistant:
   without an Assistant model the input runs in **local search mode**, which
   searches and answers questions but does not interpret actions; use the
-  item's buttons and forms, or the Review page, instead. A small allowlist,
-  enforced by the server, lets the assistant apply a change at once when the
-  user stated it clearly: an edit of one item's fields, or a move of one item
-  to a named room or place. Such a change is shown with **Undo**. Every other
-  change (lending, borrowing, returns, several items, cleared values, anything
-  worked out by the assistant, anything after a document or web page was read)
-  stays a proposal that the user applies. While a request runs, the page shows
+  item's buttons and forms, or the Review page, instead. The panel requests
+  review before saving an edit or move. **Edit** changes the proposal;
+  **Rename** or **Apply** saves it. **Cancel** leaves the item alone.
+  Earlier direct changes still show **Undo** when safe. While a request runs, the page shows
   what is being done, a new message changes the rest of the work, and typing
   “stop” (or pressing **Stop assistant**) ends it. Persian/Arabic question
   marks, letter variants and ZWNJ are normalised without stripping scripts;

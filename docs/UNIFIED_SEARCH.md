@@ -191,8 +191,12 @@ Without one, the field runs in local search mode as before.
   labelled “General guidance · not from your records”. Limits, settings and
   steps of one specific product still need evidence from a tool (a record, a
   manual page, an online source).
-- **Clear single-item changes are applied directly.** The server, not the
-  model, decides. Only two kinds are on the list: an edit of one item (name,
+- **The panel asks before saving an edit or move.** It sends `require_review`
+  with each request. The server keeps the change as a proposal even when the
+  user named the new value. **Edit** updates the proposal only. **Rename** or
+  **Apply** saves it; **Cancel** leaves the inventory unchanged.
+- **For API clients that do not request review**, the server, not the model,
+  decides whether to apply a change directly. Only two kinds are on the list: an edit of one item (name,
   description, brand, model, serial number, quantity, condition) and a move of
   one item. The new values, or the name or identifier of the destination, must
   be in the user's own words in that request. The change is shown as done, with
@@ -212,6 +216,9 @@ Without one, the field runs in local search mode as before.
   already been sent.
 - **Sources.** Everything an answer rests on (manuals, cited pages, online
   sources, records) is in one closed **Sources (n)** list under the answer.
+  Item results also link directly to the record. A location answer shows the
+  container and its current place only for units that went with it. Separate
+  loans and take-outs are shown on their own.
 - **Where a fact comes from.** Item details given to the assistant say what was
   entered by a household member, what comes from an import or a recorded
   purchase, and what is an estimate. The assistant is told to keep these apart

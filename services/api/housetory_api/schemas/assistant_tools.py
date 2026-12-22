@@ -52,6 +52,7 @@ class RunRequest(BaseModel):
     property_id: uuid.UUID | None = None
     parent_id: uuid.UUID | None = None
     local_date: date | None = None
+    require_review: bool = False
     page_context: list[SearchPageReference] = Field(default_factory=list, max_length=12)
     capture_context: list[CaptureLink] = Field(default_factory=list, max_length=6)
     # A manual proposal the user has just applied. The request then starts with the step

@@ -223,13 +223,13 @@ for (const mobile of [false, true]) {
     expect(stillPending.items.map((entry: { id: string }) => entry.id)).not.toContain(proposalId);
     await ask(page, "Rename it please");
     const action = page.getByLabel("Action review").filter({ hasText: itemName }).last();
-    await expect(action.getByRole("button", { name: "Apply", exact: true })).toBeVisible();
+    await expect(action.getByRole("button", { name: "Rename", exact: true })).toBeVisible();
     expect((await (await request.get(`/api/v1/items/${itemId}`)).json()).item.name).toBe(itemName);
     expect(contexts.filter((entry) => entry.request === "Rename it please").at(-1)?.parents.length).toBeGreaterThan(0);
-    await action.getByRole("button", { name: "Edit change", exact: true }).click();
+    await action.getByRole("button", { name: "Edit", exact: true }).click();
     await action.getByLabel("New name", { exact: true }).fill(`Approved ${itemName}`);
-    await action.getByRole("button", { name: "Save change", exact: true }).click();
-    await action.getByRole("button", { name: "Apply", exact: true }).click();
+    await action.getByRole("button", { name: "Update proposal", exact: true }).click();
+    await action.getByRole("button", { name: "Rename", exact: true }).click();
     await expect.poll(async () => (await (await request.get(`/api/v1/items/${itemId}`)).json()).item.name).toBe(`Approved ${itemName}`);
     await page.reload();
     // After a reload the card still says what was done.

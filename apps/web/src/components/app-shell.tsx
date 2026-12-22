@@ -64,6 +64,7 @@ export function AppShell(props: ShellRoutes) {
 
 const ITEM_PATH = /^\/items\/[^/]+(?:\/edit)?$/;
 const PANEL_WIDTH = "min(30rem, 40vw)";
+const ASSISTANT_WIDTH = "clamp(24rem, 32vw, 30rem)";
 
 /**
  * On a wide screen an item opens beside the page it was opened from. This is that
@@ -122,6 +123,9 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
     setRailAsked(open);
   }, []);
   const [assistantTall, setAssistantTall] = useState(false);
+  const assistantWidth = desktop && assistantOpen
+    ? assistantTall ? "min(44rem, 45vw, 100vw - 600px)" : ASSISTANT_WIDTH
+    : "0px";
   // A text field of the page itself has focus (not the bar's field, not the bar editor).
   const [pageFieldFocused, setPageFieldFocused] = useState(false);
   const [barEditing, setBarEditing] = useState(false);
@@ -364,9 +368,11 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
   useEffect(() => {
     if (!compact) setRailOpen(false);
   }, [compact, setRailOpen]);
-  // The assistant has its own message field, so the bar steps aside for it on the phone.
+  // The assistant has its own message field. Hide the bar on phones and when
+  // the open item would cover it beside the assistant.
   // A value being changed through the bar takes the bar's place until it is saved.
-  const showBar = !barEditing && !(compact && (assistantOpen || typingOnPage));
+  const showBar = !barEditing && !(compact && (assistantOpen || typingOnPage))
+    && !(itemPanel && assistantOpen);
   const railBottom = `calc(${showBar || barEditing ? "var(--shell-bar-height, 0px)" : "0px"} + var(--keyboard-inset, 0px))`;
 
   return (
@@ -410,7 +416,7 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
 
       <div
         className="flex min-h-dvh min-w-0 flex-col"
-        style={itemPanel ? { paddingRight: PANEL_WIDTH } : undefined}
+        style={{ paddingRight: itemPanel ? `max(${PANEL_WIDTH}, ${assistantWidth})` : assistantWidth }}
       >
         <BarEditorBoundary
           onActiveChange={setBarEditing}
@@ -425,7 +431,8 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
         >
         <main
           className={cn(
-            "mx-auto w-full max-w-[1320px] flex-1 px-4 sm:px-8 lg:px-12",
+            "mx-auto w-full max-w-[1320px] flex-1 px-4 sm:px-8",
+            desktop && assistantOpen ? "lg:px-5" : "lg:px-12",
             "pb-[calc(var(--shell-bar-height,0px)+1.5rem)] pt-[max(1rem,env(safe-area-inset-top))] lg:pb-10 lg:pt-8",
           )}
         >
@@ -454,6 +461,7 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
         <BottomBar
             hidden={!showBar}
             compact={compact}
+            besideAssistant={desktop && assistantOpen}
             railOpen={railOpen}
             onToggleRail={(trigger) => setRailOpen(!railOpen, trigger)}
             canAdd={canWrite}
@@ -487,7 +495,11 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
           // high. A field that gets the focus stops above it (scroll-pb-32).
           className="fixed right-0 top-0 z-30 h-[calc(var(--visual-viewport-top,0px)+var(--visual-viewport-height,100dvh))] overflow-y-auto overscroll-contain scroll-pb-32 scroll-pt-4 border-l border-border/70 bg-background px-6 pb-10 pt-6 [[data-keyboard]_&]:scroll-pb-0 [[data-keyboard]_&]:pb-2"
           // The bar does not reach under the panel, so nothing in it needs to clear the bar.
-          style={{ width: PANEL_WIDTH, "--shell-bar-height": "0px" } as React.CSSProperties}
+          style={{
+            right: assistantWidth,
+            width: `min(${PANEL_WIDTH}, 100vw - 264px - ${assistantWidth})`,
+            "--shell-bar-height": "0px",
+          } as React.CSSProperties}
         >
           <div key={location.pathname} className="animate-fade-in">
             <Suspense fallback={<PageFallback />}>
@@ -508,8 +520,8 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
           aria-describedby={undefined}
           data-testid="assistant-panel"
           data-tall={assistantTall || softwareKeyboardOpen}
-          style={{ "--item-panel": itemPanel ? PANEL_WIDTH : "0px" } as React.CSSProperties}
-          onOpenAutoFocus={(event) => { event.preventDefault(); assistantHeading.current?.focus(); }}
+          style={{ width: desktop ? assistantWidth : undefined }}
+          onOpenAutoFocus={(event) => { event.preventDefault(); assistantHeading.current?.focus({ preventScroll: true }); }}
           onCloseAutoFocus={(event) => { event.preventDefault(); }}
           onEscapeKeyDown={(event) => {
             // Escape closes the innermost open thing first: the editor of a review
@@ -531,9 +543,7 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
             softwareKeyboardOpen
               ? "top-[var(--visual-viewport-top,0px)] max-lg:rounded-t-none"
               : assistantTall ? "top-0 max-lg:rounded-t-none" : "top-[max(14dvh,env(safe-area-inset-top))]",
-            // Desktop: a box above the bar, in the main column.
-            "lg:inset-x-auto lg:bottom-[calc(var(--keyboard-inset,0px)+1rem)] lg:left-[calc(264px+3rem)] lg:w-[min(44rem,calc(100vw-264px-6rem-var(--item-panel,0px)))] lg:rounded-2xl lg:border lg:data-[state=open]:animate-fade-in",
-            assistantTall ? "lg:top-4" : "lg:top-auto lg:h-[min(42rem,calc(var(--visual-viewport-height,100dvh)-2rem))]",
+            "lg:left-auto lg:right-0 lg:top-[var(--visual-viewport-top,0px)] lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none lg:data-[state=open]:animate-fade-in",
           )}
         >
           {/* A strip of some 70 px (a phone held sideways, keyboard open) has no room for
@@ -553,8 +563,8 @@ function AppShellLayout({ routes, panelRoutes }: ShellRoutes) {
                 type="button"
                 onClick={() => setAssistantTall((tall) => !tall)}
                 aria-pressed={assistantTall}
-                aria-label={assistantTall ? "Make the assistant smaller" : "Make the assistant full height"}
-                title={assistantTall ? "Smaller" : "Full height"}
+                aria-label={assistantTall ? "Make the assistant smaller" : desktop ? "Make the assistant wider" : "Make the assistant full height"}
+                title={assistantTall ? "Smaller" : desktop ? "Wider" : "Full height"}
                 // On the narrowest phones the row has no room for it; the other buttons would wrap.
                 className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary focus-visible:outline focus-visible:outline-2 max-[379px]:hidden [[data-keyboard-side]_&]:hidden"
               >
